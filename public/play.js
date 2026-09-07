@@ -98,6 +98,11 @@ function isWaiting() {
 }
 function gameName(g) { return { quiz: 'Quiz', chess: 'Schach', fr: 'Farbrausch', slf: 'Stadt-Land-Fluss', bingo: 'Bingo', vier: 'Vier in einer Reihe', wolf: 'Dorf & Wölfe', gw: 'Geheimworte', bluff: 'Bluff-Poker', mr: 'Malen & Raten', wg: 'Würfelglück', wv: 'Wortverbot' }[g] || g; }
 function esc(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function cd(ts) {
+  if (!ts) return '';
+  const s = Math.max(0, Math.round((ts - Date.now()) / 1000));
+  return '⏱ ' + (s >= 60 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : s + 's');
+}
 // Ton + Vibration bei "Du bist dran" (offline, WebAudio)
 let audioOK = false;
 document.addEventListener('pointerdown', () => { audioOK = true; }, { once: true });
@@ -228,7 +233,7 @@ function render() {
       const myLine = me ? (me.ok ? '<div class="tv-big">✅ Richtig! +100</div>' : `<div class="tv-big">❌ Leider falsch</div><div class="center">Richtig: <b>${esc(S.quiz.lastResult.correctText)}</b></div>`) : '';
       el.innerHTML = head + '<div class="card">' + myLine + '<div class="muted center">Nächste Frage kommt automatisch…</div></div>' + controls(); return;
     }
-    el.innerHTML = head + '<div class="card"><h2>' + esc(S.quiz.current.q) + '</h2>' +
+    el.innerHTML = head + '<div class="card"><h2>' + esc(S.quiz.current.q) + ' ' + cd(S.quiz.endsAt) + '</h2>' +
       S.quiz.current.choices.map((t, i) => `<button class="btn alt qchoice" onclick="answer(${i})">${i + 1}. ${esc(t)}</button>`).join('') +
       (S.quiz.haveAnswered && S.quiz.haveAnswered[s.id] ? '<p class="muted center">Antwort abgegeben ✓ – warte auf die anderen…</p>' : '') + '</div>' + controls();
   } else if (S.game === 'chess') {
@@ -255,7 +260,12 @@ function copyLink() {
 }
 function answer(i) { s.emit('quiz:answer', { choice: i }); document.getElementById('game').innerHTML = '<div class="card">Antwort gesendet – warte auf TV…</div>'; }
 // --- Schachbrett zum Antippen ---
-const PIECES = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const PIECES_W = { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' };
+const PIECES_B = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+function pieceHtml(p) {
+  if (!p) return '';
+  return `<span class="${p.c === 'w' ? 'piece-w' : 'piece-b'}">${(p.c === 'w' ? PIECES_W : PIECES_B)[p.t]}</span>`;
+}
 function sqXY(sq) { return { x: sq.charCodeAt(0) - 97, y: 8 - parseInt(sq[1], 10) }; }
 function xySq(x, y) { return 'abcdefgh'[x] + (8 - y); }
 function renderChessC(el, head) {
@@ -275,7 +285,7 @@ function renderChessC(el, head) {
       const cls = (x + y) % 2 ? 'b' : 'w';
       const isSel = selSq === sq, isTgt = selSq && (C.legal[selSq] || []).includes(sq);
       const isLast = last.from === sq || last.to === sq;
-      h += `<div class="csq ${cls}${isSel ? ' sel' : ''}${isLast ? ' last' : ''}" onclick="csq('${sq}')">${p ? `<span style="color:${p.c === 'w' ? '#0f172a' : '#7c2d12'}">${PIECES[p.t]}</span>` : ''}${isTgt ? '<span class="dot"></span>' : ''}</div>`;
+      h += `<div class="csq ${cls}${isSel ? ' sel' : ''}${isLast ? ' last' : ''}" onclick="csq('${sq}')">${pieceHtml(p)}${isTgt ? '<span class="dot"></span>' : ''}</div>`;
     }
   }
   h += '<div class="clab"></div>' + [0, 1, 2, 3, 4, 5, 6, 7].map(dc => `<div class="clab">${'abcdefgh'[flip ? 7 - dc : dc]}</div>`).join('') + '</div>';
@@ -311,7 +321,7 @@ function renderSlfC(el, head) {
     el.innerHTML = h + '</div>' + controls();
     return;
   }
-  el.innerHTML = head + '<div class="card"><h2>SLF · Buchstabe <b>' + esc(L.letter) + '</b></h2>' +
+  el.innerHTML = head + '<div class="card"><h2>SLF · Buchstabe <b>' + esc(L.letter) + '</b> ' + cd(L.endsAt) + '</h2>' +
     L.cats.map(c => `<label>${esc(c)}<input id="slf_${esc(c)}" maxlength="30" autocomplete="off" placeholder="${esc(L.letter)}…"></label>`).join('') +
     '<button class="btn" onclick="slfSend()">Fertig! Absenden</button></div>' + controls();
 }
@@ -344,8 +354,8 @@ function renderBingoC(el, head) {
 function renderVierC(el, head) {
   const V = S.vier;
   if (!V) { el.innerHTML = head + '<div class="card">Warte auf TV…</div>' + controls(); return; }
-  const mini = '<div class="vboard small">' + V.board.map(row => row.map(v =>
-    `<div class="vcell${v === 'R' ? ' vr' : v === 'Y' ? ' vy' : ''}">${v ? '●' : ''}</div>`).join('')).join('') + '</div>';
+  const mini = '<div class="vboard small">' + V.board.map(row => row.map((v, c) =>
+    `<div class="vcell vtap${v === 'R' ? ' vr' : v === 'Y' ? ' vy' : ''}" onclick="s.emit('vier:drop',{col:${c}},r=>{if(!r.ok)alert(r.err)})">${v ? '●' : ''}</div>`).join('')).join('') + '</div><div class="muted center">Spalte direkt antippen 👆 oder Tasten unten</div>';
   el.innerHTML = head + `<div class="card"><h2>Vier in einer Reihe</h2>${mini}
     <div class="row"><button class="btn alt" onclick="s.emit('vier:seat',{color:'R'})">🔴 Rot ${esc(V.r || '')}${V.r && !V.rOnline ? ' (offline)' : ''}</button><button class="btn alt" onclick="s.emit('vier:seat',{color:'Y'})">🟡 Gelb ${esc(V.y || '')}${V.y && !V.yOnline ? ' (offline)' : ''}</button></div>
     <div class="center muted">Am Zug: ${V.turn === 'R' ? '🔴 Rot' : '🟡 Gelb'}</div>
@@ -487,7 +497,7 @@ function renderMrC(el, head) {
   const M = S.mr;
   if (!M || M.phase === 'lobby') { el.innerHTML = head + '<div class="card">Warte auf Start… oder starte selbst unten.</div>' + controls(); return; }
   const mine = M.drawerId === s.id;
-  let h = head + `<div class="card"><h2>🎨 Malen & Raten (Runde ${M.round})</h2><div id="mword"></div>`;
+  let h = head + `<div class="card"><h2>🎨 Malen & Raten (Runde ${M.round}) ${M.phase === 'draw' ? cd(M.endsAt) : ''}</h2><div id="mword"></div>`;
   h += '<canvas id="mycv" width="500" height="500" style="width:100%;background:#f8fafc;border-radius:12px;touch-action:none"></canvas>';
   if (M.phase === 'done') {
     h += `<div class="tv-big">${esc(M.logExtra || 'Runde vorbei!')}</div>`;
@@ -530,7 +540,7 @@ function renderWvC(el, head) {
   const V = S.wv;
   if (!V) { el.innerHTML = head + '<div class="card">Warte auf Start… oder starte selbst unten.</div>' + controls(); return; }
   const mine = V.explainerId === s.id;
-  let h = head + `<div class="card"><h2>🤐 Wortverbot – Team ${V.explTeam}</h2>
+  let h = head + `<div class="card"><h2>🤐 Wortverbot – Team ${V.explTeam} ${cd(V.endsAt)}</h2>
     <div class="center" style="font-size:26px">🅰 ${V.scores.A} : ${V.scores.B} 🅱</div>
     <div class="muted">Erklärt: <b>${esc(V.explainer)}</b> · ${V.left} Karten übrig</div><div id="vcard"></div>`;
   if (mine) {

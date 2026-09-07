@@ -83,7 +83,12 @@ function renderLobby() {
 s.on('state', st => { S = st; render(); });
 function sel(g) { s.emit('select-game', { game: g }); }
 function q(ev) { s.emit(ev); }
-const PIECES = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const PIECES_W = { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' };
+const PIECES_B = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+function pieceHtml(p) {
+  if (!p) return '';
+  return `<span class="${p.c === 'w' ? 'piece-w' : 'piece-b'}">${(p.c === 'w' ? PIECES_W : PIECES_B)[p.t]}</span>`;
+}
 function render() {
   if (!S) return;
   renderLobby();
@@ -185,7 +190,7 @@ function renderQuiz() {
   const names = S.quiz.haveAnswered
     ? S.players.filter(p => p.id !== S.hostId).map(p => (S.quiz.haveAnswered[p.id] ? '✅' : '⏳') + ' ' + esc(p.name)).join(' · ')
     : '';
-  stage.innerHTML = `<div class="muted center">Frage ${S.quiz.qIndex + 1} / ${S.quiz.total} – am Handy antworten! <b>${esc(ans)}</b></div>
+  stage.innerHTML = `<div class="muted center">Frage ${S.quiz.qIndex + 1} / ${S.quiz.total} – am Handy antworten! <b>${esc(ans)}</b> ${cd(S.quiz.endsAt)}</div>
     <div class="center muted" style="margin:4px 0">${names}</div>
     <div class="tv-big">${esc(c.q)}</div>` + c.choices.map((t, i) => `<div class="card center" style="font-size:24px"><b>${i + 1}.</b> ${esc(t)}</div>`).join('');
 }
@@ -196,7 +201,7 @@ function renderChess() {
   for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
     const p = b[y][x]; const cls = (x + y) % 2 ? 'b' : 'w';
     const isLast = last.from === sq(x, y) || last.to === sq(x, y);
-    h += `<div class="sq ${cls}${isLast ? ' last' : ''}" style="color:${p ? (p.c === 'w' ? '#0f172a' : '#111827') : ''}">${p ? PIECES[p.t] : ''}</div>`;
+    h += `<div class="sq ${cls}${isLast ? ' last' : ''}">${pieceHtml(p)}</div>`;
   }
   h += '</div>';
   h += `<div class="center muted">Am Zug: <b>${S.chess.turn === 'w' ? 'Weiß' : 'Schwarz'}</b> · Weiß: ${esc(S.chess.white || '–')} · Schwarz: ${esc(S.chess.black || '–')}<br>Zug am Handy eingeben (z.B. E2 → E4). Verlauf: ${esc((S.chess.history || []).join(' '))}</div>`;
@@ -213,7 +218,7 @@ function renderFr() {
 function renderSlf() {
   if (!S.slf || S.slf.phase === 'lobby') { stage.innerHTML = '<div class="tv-big">Stadt-Land-Fluss bereit – „Runde starten“ drücken</div>'; return; }
   const L = S.slf;
-  let h = `<div class="muted center">Runde ${L.round} · Buchstabe:</div><div class="tv-big">${esc(L.letter)}</div>`;
+  let h = `<div class="muted center">Runde ${L.round} · Buchstabe:${L.phase === 'write' ? ' ' + cd(L.endsAt) : ''}</div><div class="tv-big">${esc(L.letter)}</div>`;
   h += `<div class="card center">Kategorien: ${L.cats.map(esc).join(' · ')}</div>`;
   if (L.phase === 'write') {
     h += '<div class="card"><h2>Schreiben… (Handy)</h2>' + Object.entries(L.progress).map(([id, n]) => {
@@ -318,7 +323,7 @@ function renderBluff() {
 function renderMr() {
   if (!S.mr || S.mr.phase === 'lobby') { stage.innerHTML = '<div class="tv-big">Malen & Raten bereit – „Neue Runde“ drücken</div>'; return; }
   const M = S.mr;
-  let h = `<div class="muted center">Runde ${M.round} · malt: <b>${esc(M.drawer)}</b> · Wortlänge: ${M.wordLen} · geraten: ${M.guessed.join(', ') || '–'}</div>`;
+  let h = `<div class="muted center">Runde ${M.round} · malt: <b>${esc(M.drawer)}</b> · Wortlänge: ${M.wordLen} · geraten: ${M.guessed.join(', ') || '–'}${M.phase === 'draw' ? ' · ' + cd(M.endsAt) : ''}</div>`;
   h += '<canvas id="tvpic" width="500" height="500" style="width:100%;max-width:520px;background:#f8fafc;border-radius:12px;display:block;margin:10px auto"></canvas>';
   const rank = S.players.filter(p => p.id !== S.hostId).map(p => ({ n: p.name, s: M.scores[p.id] || 0 })).sort((a, b) => b.s - a.s);
   h += '<div class="card"><h2>Punkte</h2>' + rank.map((r, i) => `<div>${i + 1}. ${esc(r.n)} – ${r.s}</div>`).join('') + '</div>';
@@ -354,10 +359,15 @@ function nameOf2(id) { const p = S.players.find(x => x.id === id); return p ? p.
 function renderWv() {
   if (!S.wv) { stage.innerHTML = '<div class="tv-big">Wortverbot bereit – „Neues Spiel“ drücken</div>'; return; }
   const V = S.wv;
-  let h = `<div class="tv-big">Team ${V.explTeam} – erklärt: ${esc(V.explainer)}</div>`;
+  let h = `<div class="tv-big">Team ${V.explTeam} – erklärt: ${esc(V.explainer)}</div><div class="center muted">${cd(V.endsAt)}</div>`;
   h += `<div class="center" style="font-size:28px">🅰 ${V.scores.A} : ${V.scores.B} 🅱</div>`;
   h += '<div class="row"><div class="card"><h2>Team A</h2>' + V.teams.A.map(esc).join(', ') + '</div><div class="card"><h2>Team B</h2>' + V.teams.B.map(esc).join(', ') + '</div></div>';
   if (V.lastResult) h += `<div class="card center">${esc(V.lastResult)}</div>`;
   stage.innerHTML = h;
 }
 function esc(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function cd(ts) {
+  if (!ts) return '';
+  const s = Math.max(0, Math.round((ts - Date.now()) / 1000));
+  return '⏱ ' + (s >= 60 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : s + 's');
+}

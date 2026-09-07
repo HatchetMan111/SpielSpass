@@ -50,21 +50,23 @@ function roomState(room) {
     quiz: room.quiz ? { qIndex: room.quiz.qIndex, total: QUIZ.length, scores: room.quiz.scores, phase: room.quiz.phase, current: room.quiz.phase === 'question' ? { q: QUIZ[room.quiz.qIndex].q, choices: QUIZ[room.quiz.qIndex].choices } : null, lastResult: room.quiz.lastResult || null,
       answered: Object.keys(room.quiz.answers).length,
       needed: Math.max(1, [...room.players.values()].filter(p => p.online !== false && p.id !== room.hostId).length),
-      haveAnswered: Object.fromEntries(Object.keys(room.quiz.answers).map(id => [id, true])) } : null,
+      haveAnswered: Object.fromEntries(Object.keys(room.quiz.answers).map(id => [id, true])),
+      endsAt: room.quiz.endsAt || null } : null,
     chess: room.chess ? { board: room.chess.board, turn: room.chess.turn, history: room.chess.history, white: nameOf(room, room.chess.whiteId), black: nameOf(room, room.chess.blackId), whiteId: room.chess.whiteId, blackId: room.chess.blackId, whiteOnline: (room.players.get(room.chess.whiteId) || {}).online !== false, blackOnline: (room.players.get(room.chess.blackId) || {}).online !== false, legal: legalMovesMap(room.chess.board, room.chess.turn), lastMove: lastMoveOf(room.chess.history) } : null,
     fr: room.fr ? { top: room.fr.discard[room.fr.discard.length - 1], color: room.fr.color, turn: nameOf(room, room.fr.order[room.fr.turnIdx]), turnId: room.fr.order[room.fr.turnIdx], turnOnline: (room.players.get(room.fr.order[room.fr.turnIdx]) || {}).online !== false, counts: room.fr.order.map(id => ({ name: nameOf(room, id), n: (room.fr.hands[id] || []).length })), winner: room.fr.winner ? nameOf(room, room.fr.winner) : null } : null,
     slf: room.slf ? { cats: room.slf.cats, letter: room.slf.letter, round: room.slf.round, phase: room.slf.phase, scores: room.slf.scores,
       progress: Object.fromEntries(Object.entries(room.slf.answers).map(([id, a]) => [id, room.slf.cats.filter(c => (a[c] || '').trim()).length])),
       answers: (room.slf.phase === 'reveal' || room.slf.phase === 'done') ? room.slf.answers : null,
-      valid: (room.slf.phase === 'reveal' || room.slf.phase === 'done') ? room.slf.valid : null } : null,
+      valid: (room.slf.phase === 'reveal' || room.slf.phase === 'done') ? room.slf.valid : null,
+      endsAt: room.slf.endsAt || null } : null,
     bingo: room.bingo ? { drawn: room.bingo.drawn, current: room.bingo.drawn[room.bingo.drawn.length - 1] || null, total: 75, phase: room.bingo.phase, winner: room.bingo.winner ? nameOf(room, room.bingo.winner) : null, players: Object.keys(room.bingo.cards).map(id => nameOf(room, id)) } : null,
     vier: room.vier ? { board: room.vier.board, turn: room.vier.turn, winner: room.vier.winner, r: nameOf(room, room.vier.rId), y: nameOf(room, room.vier.yId), rId: room.vier.rId, yId: room.vier.yId, rOnline: (room.players.get(room.vier.rId) || {}).online !== false, yOnline: (room.players.get(room.vier.yId) || {}).online !== false } : null,
     wolf: room.wolf ? { phase: room.wolf.phase, alive: Object.entries(room.wolf.alive).map(([id, a]) => ({ id, name: nameOf(room, id), alive: a })), log: room.wolf.log.slice(-6), winner: room.wolf.winner, dayVotes: room.wolf.phase === 'day' ? room.wolf.votes : null } : null,
     gw: room.gw ? { words: room.gw.words, revealed: room.gw.revealed.map((r, i) => r ? room.gw.key[i] : null), turn: room.gw.turn, phase: room.gw.phase, hint: room.gw.hint, leftR: gwLeft(room.gw, 'R'), leftB: gwLeft(room.gw, 'B'), winner: room.gw.winner, log: room.gw.log.slice(-4), chefR: nameOf(room, room.gw.chefR), chefB: nameOf(room, room.gw.chefB) } : null,
     bluff: room.bluff ? { community: room.bluff.community, pot: room.bluff.pot, phase: room.bluff.phase, turnId: bluffNeedsAction(room.bluff, room)[0] || null, turn: nameOf(room, bluffNeedsAction(room.bluff, room)[0]), players: room.bluff.order.map(id => ({ id, name: nameOf(room, id), chips: (room.bluffChips || {})[id] || 0, folded: !!room.bluff.folded[id], paid: room.bluff.paid[id] || 0 })), dealer: nameOf(room, room.bluff.dealer), winners: (room.bluff.winners || []).map(id => nameOf(room, id)), winDesc: room.bluff.winDesc, log: room.bluff.log.slice(-5) } : null,
-    mr: room.mr ? { drawerId: room.mr.drawerId, drawer: nameOf(room, room.mr.drawerId), wordLen: room.mr.wordLen, strokes: room.mr.strokes, phase: room.mr.phase, round: room.mr.round, guessed: room.mr.guessed.map(id => nameOf(room, id)), logExtra: room.mr.logExtra || null, scores: room.mrScores || {} } : null,
+    mr: room.mr ? { drawerId: room.mr.drawerId, drawer: nameOf(room, room.mr.drawerId), wordLen: room.mr.wordLen, strokes: room.mr.strokes, phase: room.mr.phase, round: room.mr.round, guessed: room.mr.guessed.map(id => nameOf(room, id)), logExtra: room.mr.logExtra || null, scores: room.mrScores || {}, endsAt: room.mr.endsAt || null } : null,
     wg: room.wg ? { order: room.wg.order, turnId: room.wg.done ? null : room.wg.order[room.wg.turnIdx], turn: room.wg.done ? null : nameOf(room, room.wg.order[room.wg.turnIdx]), dice: room.wg.dice, held: room.wg.held, rollsLeft: room.wg.rollsLeft, sheets: room.wg.sheets, totals: Object.fromEntries(room.wg.order.map(id => [id, wgTotal(room.wg.sheets[id])])), done: room.wg.done, winners: (room.wg.winners || []).map(id => nameOf(room, id)) } : null,
-    wv: room.wv ? { teams: { A: room.wv.teams.A.map(id => nameOf(room, id)), B: room.wv.teams.B.map(id => nameOf(room, id)) }, explTeam: room.wv.explTeam, explainer: nameOf(room, room.wv.explainerId), explainerId: room.wv.explainerId, scores: room.wv.scores, left: room.wv.deck.length - (room.wv.cardIdx % room.wv.deck.length), lastResult: room.wv.lastResult } : null,
+    wv: room.wv ? { teams: { A: room.wv.teams.A.map(id => nameOf(room, id)), B: room.wv.teams.B.map(id => nameOf(room, id)) }, explTeam: room.wv.explTeam, explainer: nameOf(room, room.wv.explainerId), explainerId: room.wv.explainerId, scores: room.wv.scores, left: room.wv.deck.length - (room.wv.cardIdx % room.wv.deck.length), lastResult: room.wv.lastResult, endsAt: room.wv.endsAt || null } : null,
   };
 }
 function nameOf(room, id) { const p = room.players.get(id); return p ? p.name : null; }
@@ -522,6 +524,7 @@ function wgNext(room) {
 function wvShuffle(a) { const p = [...a]; for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[p[i], p[j]] = [p[j], p[i]]; } return p; }
 function wvSetTimer(room) {
   if (room.wv.timer) clearTimeout(room.wv.timer);
+  room.wv.endsAt = Date.now() + 60000;
   room.wv.timer = setTimeout(() => {
     if (room.wv && room.wv.phase === 'play') wvEndTurn(room, true);
   }, 60000);
@@ -581,6 +584,9 @@ io.on('connection', (socket) => {
       }
       ensureGame(room);
       if (room.quiz && room.quiz.scores[socket.id] === undefined) room.quiz.scores[socket.id] = 0;
+      if (room.slf && room.slf.phase === 'write' && socket.id !== room.hostId && room.slf.answers[socket.id] === undefined) {
+        room.slf.answers[socket.id] = {}; room.slf.valid[socket.id] = {}; room.slf.scores[socket.id] = 0;
+      }
       broadcast(code);
       cb && cb({ ok: true, code, state: roomState(room), relinked: !!oldId });
     } catch (e) { cb && cb({ ok: false, err: String(e && e.message || e) }); }
@@ -646,10 +652,11 @@ io.on('connection', (socket) => {
   });
 
   // Farbrausch
-  socket.on('fr:start', () => {
-    const room = rooms.get(socket.data.code); if (!room) return;
+  socket.on('fr:start', (cb) => {
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false });
     room.game = 'fr';
-    const order = [...room.players.keys()];
+    const order = [...room.players.keys()].filter(id => id !== room.hostId && (room.players.get(id) || {}).online !== false);
+    if (!order.length) return cb && cb({ ok: false, err: 'Mind. 1 Mitspieler nötig (TV spielt nicht mit)' });
     const deck = buildFrDeck();
     const hands = {};
     for (const id of order) { hands[id] = []; for (let i = 0; i < 7; i++) hands[id].push(deck.pop()); }
@@ -657,12 +664,14 @@ io.on('connection', (socket) => {
     while (top.color === 'W') { deck.unshift(top); top = deck.pop(); }
     room.fr = { order, hands, deck, discard: [top], color: top.color, turnIdx: 0, dir: 1, winner: null };
     broadcast(room.code);
+    cb && cb({ ok: true });
   });
   socket.on('fr:play', ({ cardId, color } = {}, cb) => {
     const room = rooms.get(socket.data.code); if (!room || !room.fr || room.fr.winner) return cb && cb({ ok: false, err: 'Kein Farbrausch-Spiel' });
     const pid = socket.id;
     if (room.fr.order[room.fr.turnIdx] !== pid) return cb && cb({ ok: false, err: 'Nicht am Zug' });
     const hand = room.fr.hands[pid];
+    if (!hand) return cb && cb({ ok: false, err: 'Du bist diese Runde Zuschauer – warte aufs nächste Geben' });
     const idx = hand.findIndex(c => c.id === cardId);
     if (idx < 0) return cb && cb({ ok: false, err: 'Karte nicht auf der Hand' });
     const card = hand[idx];
@@ -685,6 +694,7 @@ io.on('connection', (socket) => {
   socket.on('fr:draw', (cb) => {
     const room = rooms.get(socket.data.code); if (!room || !room.fr) return cb && cb({ ok: false });
     if (room.fr.order[room.fr.turnIdx] !== socket.id) return cb && cb({ ok: false, err: 'Nicht am Zug' });
+    if (!room.fr.hands[socket.id]) return cb && cb({ ok: false, err: 'Du bist diese Runde Zuschauer – warte aufs nächste Geben' });
     frDraw(room, socket.id, 1);
     room.fr.turnIdx = (room.fr.turnIdx + room.fr.dir + room.fr.order.length) % room.fr.order.length;
     broadcast(room.code);
@@ -704,8 +714,9 @@ io.on('connection', (socket) => {
     const ids = [...room.players.keys()].filter(id => id !== room.hostId);
     const answers = {}, valid = {}, scores = {};
     for (const id of ids) { answers[id] = {}; valid[id] = {}; scores[id] = (room.slf && room.slf.scores[id]) || 0; }
-    room.slf = { cats: list, letter: slfNewLetter(), round: (room.slf ? room.slf.round + 1 : 1), phase: 'write', answers, valid, scores, timer: null };
-    if (room.slf.timer) clearTimeout(room.slf.timer);
+    const oldTimer = room.slf && room.slf.timer;
+    room.slf = { cats: list, letter: slfNewLetter(), round: (room.slf ? room.slf.round + 1 : 1), phase: 'write', answers, valid, scores, timer: null, endsAt: Date.now() + 90000 };
+    if (oldTimer) clearTimeout(oldTimer);
     room.slf.timer = setTimeout(() => { if (room.slf && room.slf.phase === 'write') { room.slf.phase = 'reveal'; broadcast(room.code); } }, 90000);
     broadcast(room.code);
   });
@@ -904,6 +915,7 @@ io.on('connection', (socket) => {
   });
   socket.on('gw:guess', ({ idx } = {}, cb) => {
     const room = rooms.get(socket.data.code); if (!room || !room.gw || room.gw.phase !== 'guess' || room.gw.winner) return cb && cb({ ok: false });
+    if (socket.id === room.hostId) return cb && cb({ ok: false, err: 'Der Host (TV) rät nicht mit' });
     if (socket.id === room.gw.chefR || socket.id === room.gw.chefB) return cb && cb({ ok: false, err: 'Chefs raten nicht – das Team tippt!' });
     idx = parseInt(idx, 10);
     if (!(idx >= 0 && idx < 25) || room.gw.revealed[idx]) return cb && cb({ ok: false, err: 'Schon aufgedeckt' });
@@ -991,7 +1003,7 @@ io.on('connection', (socket) => {
     room.mrDrawer = drawer;
     const word = MR_WORDS[Math.floor(Math.random() * MR_WORDS.length)];
     if (room.mr && room.mr.timer) clearTimeout(room.mr.timer);
-    room.mr = { drawerId: drawer, word, wordLen: word.length, strokes: [], phase: 'draw', round: (room.mr ? room.mr.round + 1 : 1), guessed: [], timer: null };
+    room.mr = { drawerId: drawer, word, wordLen: word.length, strokes: [], phase: 'draw', round: (room.mr ? room.mr.round + 1 : 1), guessed: [], timer: null, endsAt: Date.now() + 90000 };
     room.mr.timer = setTimeout(() => {
       if (room.mr && room.mr.phase === 'draw') {
         room.mr.phase = 'done';
@@ -1025,6 +1037,7 @@ io.on('connection', (socket) => {
   });
   socket.on('mr:guess', ({ text } = {}, cb) => {
     const room = rooms.get(socket.data.code); if (!room || !room.mr || room.mr.phase !== 'draw') return cb && cb({ ok: false });
+    if (socket.id === room.hostId) return cb && cb({ ok: false, err: 'Der Host (TV) rät nicht mit' });
     if (socket.id === room.mr.drawerId) return cb && cb({ ok: false, err: 'Der Maler rät nicht' });
     if (room.mr.guessed.includes(socket.id)) return cb && cb({ ok: true, right: true });
     const norm = s => String(s || '').trim().toLowerCase().replace(/ß/g, 'ss');
@@ -1190,6 +1203,7 @@ function quizMaybeReveal(room) {
 function quizAsk(room) {
   if (room.quiz.timer) clearTimeout(room.quiz.timer);
   room.quiz.phase = 'question';
+  room.quiz.endsAt = Date.now() + 15000;
   broadcast(room.code);
   room.quiz.timer = setTimeout(() => quizReveal(room), 15000);
 }
