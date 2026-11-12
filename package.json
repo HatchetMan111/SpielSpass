@@ -1,11 +1,14 @@
 {
   "name": "partyplay",
-  "version": "0.6.4",
+  "version": "0.7.0",
   "description": "Lokale TV+Handy Partyspiele (Quiz, Schach, Farbrausch, SLF, Bingo, Vier, Woelfe, Geheimworte, Bluff-Poker, Malen, Wuerfelglueck, Wortverbot) – Proxmox LXC ready",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "lint": "node --check server.js"
+    "lint": "node --check server.js",
+    "build": "npm run build --prefix client",
+    "build:views": "npm run build:views --prefix client",
+    "test": "npm run build:views && node test/render-smoke.js && node test/e2e-render.js && node test/gameplay-full.js"
   },
   "engines": {
     "node": ">=18"
@@ -13,5 +16,8 @@
   "dependencies": {
     "express": "^4.19.2",
     "socket.io": "^4.7.5"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.7.5"
   }
 }

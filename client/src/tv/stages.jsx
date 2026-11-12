@@ -1,0 +1,296 @@
+'use strict';
+import { fmtCd, WG_CATS } from '../lib.js';
+import { Card, Countdown, PCard, Piece, PicCanvas } from '../ui.jsx';
+
+// ---------- TV-Stage: 12 Spiel-Ansichten (reine Funktionen von state) ----------
+
+export function QuizStage({ st, state, now }) {
+  if (!st || st.phase === 'lobby') return <div className="tv-big">Quiz bereit – „Quiz starten“ drücken</div>;
+  if (st.phase === 'done') {
+    const rank = rankOf(state, st.scores);
+    return <Card><h2>Endergebnis</h2><RankList rank={rank} /></Card>;
+  }
+  if (st.phase === 'reveal') {
+    return (
+      <Card>
+        <div className="muted">{st.lastResult.question || ''}</div>
+        <h2>Richtig: {st.lastResult.correctText || ('Antwort ' + (st.lastResult.correct + 1))}</h2>
+        <div>{(st.lastResult.detail || []).map((d, i) => <div key={i}>{d.ok ? '✅' : '❌'} {d.name}</div>)}</div>
+        <p className="muted">Weiter geht's automatisch – oder „Weiter →“ drücken zum Überspringen.</p>
+      </Card>
+    );
+  }
+  const c = st.current;
+  const names = state.players.filter(p => p.id !== state.hostId).map(p => (st.haveAnswered && st.haveAnswered[p.id] ? '✅' : '⏳') + ' ' + p.name).join(' · ');
+  return (
+    <>
+      <div className="muted center">Frage {st.qIndex + 1} / {st.total} – am Handy antworten! <b>{st.answered} / {st.needed} Antworten drin</b> <Countdown endsAt={st.endsAt} now={now} /></div>
+      <div className="center muted" style={{ margin: '4px 0' }}>{names}</div>
+      <div className="tv-big">{c.q}</div>
+      {c.choices.map((t, i) => <Card key={i} className="center big-choice"><b>{i + 1}.</b> {t}</Card>)}
+    </>
+  );
+}
+
+export function ChessStage({ st, state }) {
+  if (!st) return <div className="tv-big">Schach bereit – Sitze am Handy wählen</div>;
+  const last = st.lastMove || {};
+  const sq = (x, y) => 'abcdefgh'[x] + (8 - y);
+  const cells = [];
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const cls = (x + y) % 2 ? 'b' : 'w';
+    const isLast = last.from === sq(x, y) || last.to === sq(x, y);
+    cells.push(<div key={x + '-' + y} className={'sq ' + cls + (isLast ? ' last' : '')}><Piece p={st.board[y][x]} /></div>);
+  }
+  return (
+    <>
+      <div className="board">{cells}</div>
+      <div className="center muted">
+        Am Zug: <b>{st.turn === 'w' ? 'Weiß' : 'Schwarz'}</b> · Weiß: {st.white || '–'} · Schwarz: {st.black || '–'}
+        <br />Zug am Handy eingeben (z.B. E2 → E4). Verlauf: {(st.history || []).join(' ') || '–'}
+      </div>
+    </>
+  );
+}
+
+export function FrStage({ st, state }) {
+  if (!st) return <div className="tv-big">Farbrausch bereit – „Karten geben“ drücken</div>;
+  return (
+    <>
+      <div className="muted center">Am Zug: <b>{st.turn}</b>{st.turnOnline === false ? ' (offline)' : ''} · Aktive Farbe: <b>{st.color}</b></div>
+      <div className={'topcard U' + st.color}>{st.top.value} <small>({st.top.color})</small></div>
+      <Card>{st.counts.map((c, i) => <div key={i}>• {c.name}: <b>{c.n}</b> Karten</div>)}</Card>
+      {st.winner && <div className="tv-big">🏆 {st.winner} gewinnt!</div>}
+    </>
+  );
+}
+
+export function SlfStage({ st, state, emit, now }) {
+  if (!st) return <div className="tv-big">Stadt-Land-Fluss bereit – „Runde starten“ drücken</div>;
+  const rank = rankOf(state, st.scores);
+  return (
+    <>
+      <div className="muted center">Runde {st.round} · Buchstabe:{st.phase === 'write' ? ' ' : ''} <Countdown endsAt={st.phase === 'write' ? st.endsAt : null} now={now} /></div>
+      <div className="tv-big">{st.letter}</div>
+      <Card className="center"><b>Kategorien:</b> {st.cats.join(' · ')}</Card>
+      {st.phase === 'write' ? (
+        <Card>
+          <h2>Schreiben… (Handy)</h2>
+          {Object.entries(st.progress).map(([id, n]) => {
+            const p = state.players.find(x => x.id === id);
+            return <div key={id}>{n >= st.cats.length ? '✅' : '✏️'} {p ? p.name : '?'} ({n}/{st.cats.length})</div>;
+          })}
+        </Card>
+      ) : (
+        <Card>
+          <h2>Kontrolle – Ungültiges antippen</h2>
+          {st.cats.map(cat => (
+            <div key={cat}>
+              <h3>{cat}</h3>
+              {state.players.map(p => {
+                const w = (st.answers[p.id] || {})[cat] || '–';
+                const ok = (st.valid[p.id] || {})[cat] !== false;
+                return (
+                  <div key={p.id} className="row" style={{ alignItems: 'center', marginBottom: 4 }}>
+                    <div className="grow">{ok ? '✅' : '❌'} <b>{p.name}:</b> {w}</div>
+                    <BtnSmall onClick={() => emit('slf:toggle', { pid: p.id, cat })}>Umschalten</BtnSmall>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </Card>
+      )}
+      {st.phase === 'done' && <Card><h2>Punktestand</h2><RankList rank={rank} /></Card>}
+    </>
+  );
+}
+
+function BtnSmall({ onClick, children }) {
+  return <button type="button" className="btn btn-alt btn-sm" onClick={onClick}>{children}</button>;
+}
+
+export function BingoStage({ st, state }) {
+  if (!st) return <div className="tv-big">Bingo bereit – „Neues Spiel“ drücken</div>;
+  const drawn = new Set(st.drawn);
+  const cols = [['B', 1], ['I', 16], ['N', 31], ['G', 46], ['O', 61]];
+  return (
+    <>
+      <div className="muted center">Gezogen: {st.drawn.length}/75</div>
+      <div className="tv-big">{st.current ? '🎱 ' + st.current : '–'}</div>
+      <div className="bgboard">
+        {cols.map(([L, lo]) => (
+          <div key={L} className="bgcol">
+            <div className="bgcell head">{L}</div>
+            {Array.from({ length: 15 }, (_, i) => {
+              const n = lo + i;
+              return <div key={n} className={'bgcell' + (drawn.has(n) ? ' hit' : '') + (st.current === n ? ' cur' : '')}>{n}</div>;
+            })}
+          </div>
+        ))}
+      </div>
+      <Card><h2>Mitspieler ({st.players.length})</h2>{st.players.join(', ') || '–'}</Card>
+      {st.winner && <div className="tv-big">🏆 BINGO! {st.winner}</div>}
+    </>
+  );
+}
+
+export function VierStage({ st, state }) {
+  if (!st) return <div className="tv-big">Vier in einer Reihe – „Neues Spiel“</div>;
+  return (
+    <>
+      <div className="vboard">
+        {st.board.map((row, r) => row.map((v, c) => (
+          <div key={r + '-' + c} className={'vcell ' + (v === 'R' ? 'vr' : v === 'Y' ? 'vy' : '')}>{v ? '●' : ''}</div>
+        )))}
+      </div>
+      <div className="center muted">
+        Am Zug: <b style={{ color: st.turn === 'R' ? '#f87171' : '#facc15' }}>{st.turn === 'R' ? '🔴 Rot' : '🟡 Gelb'}</b>
+        {' '}· Rot: {st.r || '–'} · Gelb: {st.y || '–'}
+      </div>
+      {st.winner === 'draw' && <div className="tv-big">Unentschieden!</div>}
+      {st.winner && st.winner !== 'draw' && <div className="tv-big">🏆 {st.winner === 'R' ? 'Rot' : 'Gelb'} gewinnt!</div>}
+    </>
+  );
+}
+
+export function WolfStage({ st, state }) {
+  if (!st) return <div className="tv-big">Dorf & Wölfe bereit – Rollen verteilen (min. 4 Spieler + TV)</div>;
+  const tally = {};
+  if (st.phase === 'day' && st.dayVotes) for (const t of Object.values(st.dayVotes)) tally[t] = (tally[t] || 0) + 1;
+  return (
+    <>
+      <div className="tv-big">{st.phase === 'night' ? '🌙 NACHT – alle schlafen ein…' : st.phase === 'day' ? '☀️ TAG – diskutiert & stimmt ab!' : '🏁 Spiel vorbei'}</div>
+      <Card>
+        <h2>Dorfbewohner</h2>
+        {st.alive.map(a => {
+          const p = state.players.find(x => x.id === a.id), on = !p || p.online !== false;
+          return <div key={a.id}>{a.alive ? (on ? '🧑' : '📴') : '💀'} {a.name}{a.alive ? (on ? '' : ' (offline)') : ' (ausgeschieden)'}</div>;
+        })}
+      </Card>
+      {st.phase === 'day' && st.dayVotes && (
+        <Card>
+          <h2>Stimmen</h2>
+          {Object.entries(tally).map(([id, n]) => {
+            const p = state.players.find(x => x.id === id);
+            return <div key={id}>{p ? p.name : '?'}: {n}</div>;
+          })}
+        </Card>
+      )}
+      <Card><h2>Chronik</h2>{st.log.map((l, i) => <div key={i}>{l}</div>)}</Card>
+      {st.winner && <div className="tv-big">{st.winner === 'Wölfe' ? '🐺 Die Wölfe gewinnen!' : '🧑‍🌾 Das Dorf gewinnt!'}</div>}
+    </>
+  );
+}
+
+export function GwStage({ st, state }) {
+  if (!st) return <div className="tv-big">Geheimworte bereit – „Neue Runde“ drücken</div>;
+  return (
+    <>
+      <div className="center muted">
+        Am Zug: <b>{st.turn === 'R' ? '🔴 Rot' : '🔵 Blau'}</b> · Rot offen: {st.leftR} · Blau offen: {st.leftB}
+        {' '}· Chef Rot: {st.chefR || '–'} · Chef Blau: {st.chefB || '–'}
+      </div>
+      {st.hint && <div className="tv-big">„{st.hint.word}“ – {st.hint.n}</div>}
+      <div className="gwgrid">
+        {st.words.map((w, i) => {
+          const r = st.revealed[i];
+          return <div key={i} className={'gwcell ' + (r === 'R' ? 'gr' : r === 'B' ? 'gb' : r === 'N' ? 'gn' : r === 'A' ? 'ga' : '')}>{w}</div>;
+        })}
+      </div>
+      <Card><h2>Verlauf</h2>{st.log.map((l, i) => <div key={i}>{l}</div>)}</Card>
+      {st.winner && <div className="tv-big">🏆 {st.winner === 'R' ? '🔴 Rot' : '🔵 Blau'} gewinnt!</div>}
+    </>
+  );
+}
+
+export function BluffStage({ st, state }) {
+  if (!st) return <div className="tv-big">Bluff-Poker bereit – „Neue Hand geben“ drücken</div>;
+  const phaseDe = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River', done: 'Ende' }[st.phase];
+  return (
+    <>
+      <div className="center muted">Phase: <b>{phaseDe}</b> · Pot: <b>{st.pot}</b> · Dealer: {st.dealer || '–'} · Am Zug: <b>{st.turn || '–'}</b></div>
+      <div className="center handrow">
+        {st.community.length ? st.community.map((c, i) => <PCard key={i} c={c} big />) : <span className="muted">Noch keine offenen Karten</span>}
+      </div>
+      <Card>
+        <h2>Spieler</h2>
+        {st.players.map(p => (
+          <div key={p.id}>{p.folded ? '🚶' : '🃏'} <b>{p.name}</b> · {p.chips} Chips{st.phase !== 'done' && p.paid ? ' · bezahlt ' + p.paid : ''}</div>
+        ))}
+      </Card>
+      <Card><h2>Verlauf</h2>{st.log.map((l, i) => <div key={i}>{l}</div>)}</Card>
+      {st.phase === 'done' && <div className="tv-big">🏆 {st.winners.join(', ')}{st.winDesc ? ' (' + st.winDesc + ')' : ''}</div>}
+    </>
+  );
+}
+
+export function MrStage({ st, state, now }) {
+  if (!st) return <div className="tv-big">Malen & Raten bereit – „Neue Runde“ drücken</div>;
+  const rank = rankOf(state, st.scores);
+  return (
+    <>
+      <div className="muted center">
+        Runde {st.round} · malt: <b>{st.drawer}</b> · Wortlänge: {st.wordLen} · geraten: {st.guessed.join(', ') || '–'}
+        {st.phase === 'draw' ? ' · ' : ''}<Countdown endsAt={st.phase === 'draw' ? st.endsAt : null} now={now} />
+      </div>
+      <PicCanvas strokes={st.strokes} className="tvpic" />
+      <Card><h2>Punkte</h2><RankList rank={rank} /></Card>
+      {st.logExtra && <div className="tv-big">{st.logExtra}</div>}
+    </>
+  );
+}
+
+export function WgStage({ st, state }) {
+  if (!st) return <div className="tv-big">Würfelglück bereit – „Neues Spiel“ drücken</div>;
+  return (
+    <>
+      <div className="center muted">Am Zug: <b>{st.turn || '–'}</b> · Würfe übrig: {st.rollsLeft}</div>
+      <div className="center dice">{st.dice.map((d, i) => <span key={i}>{'⚀⚁⚂⚃⚄⚅'[d - 1]}</span>)}</div>
+      <Card className="scrollx">
+        <table className="sheet">
+          <thead><tr><th></th>{st.order.map(id => <th key={id}>{nameOf2(state, id)}</th>)}</tr></thead>
+          <tbody>
+            {WG_CATS.map(([c, lab]) => (
+              <tr key={c}><td>{lab}</td>{st.order.map(id => {
+                const v = st.sheets[id] ? st.sheets[id][c] : null;
+                return <td key={id}>{v === null || v === undefined ? '·' : v}</td>;
+              })}</tr>
+            ))}
+            <tr><td><b>Total</b></td>{st.order.map(id => {
+              const t = st.totals[id] || { sub: 0, bonus: 0, total: 0 };
+              return <td key={id}><b>{t.total}</b> <span className="muted">({t.sub}{t.bonus ? '+' + t.bonus : ''})</span></td>;
+            })}</tr>
+          </tbody>
+        </table>
+      </Card>
+      {st.done && <div className="tv-big">🏆 {st.winners.join(', ')}</div>}
+    </>
+  );
+}
+
+export function WvStage({ st, state, now }) {
+  if (!st) return <div className="tv-big">Wortverbot bereit – „Neues Spiel“ drücken</div>;
+  return (
+    <>
+      <div className="tv-big">Team {st.explTeam} – erklärt: {st.explainer}</div>
+      <div className="center muted"><Countdown endsAt={st.endsAt} now={now} /></div>
+      <div className="center score-line">🅰 {st.scores.A} : {st.scores.B} 🅱</div>
+      <div className="row">
+        <Card><h2>Team A</h2>{st.teams.A.join(', ') || '–'}</Card>
+        <Card><h2>Team B</h2>{st.teams.B.join(', ') || '–'}</Card>
+      </div>
+      {st.lastResult && <Card className="center">{st.lastResult}</Card>}
+    </>
+  );
+}
+
+function nameOf2(state, id) { const p = state.players.find(x => x.id === id); return p ? p.name : '?'; }
+function rankOf(state, scores) {
+  return state.players.filter(p => p.id !== state.hostId)
+    .map(p => ({ n: p.name, s: scores[p.id] || 0 }))
+    .sort((a, b) => b.s - a.s);
+}
+function RankList({ rank }) {
+  return <div>{rank.map((r, i) => <div key={i} className="rank-line">{i + 1}. {r.n} – {r.s} P</div>)}</div>;
+}

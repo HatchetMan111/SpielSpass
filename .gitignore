@@ -1,4 +1,5 @@
 node_modules/
+test/views/
 *.log
 *.pid
 .DS_Store

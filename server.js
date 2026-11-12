@@ -10,12 +10,18 @@ const HOST = process.env.HOST || '0.0.0.0';
 
 const app = express();
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+const DIST = path.join(__dirname, 'dist');
+app.use(express.static(DIST));
 
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'partyplay', time: new Date().toISOString() }));
-app.get('/tv', (req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html')));
-app.get('/play', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
+app.get('/tv', (req, res) => res.sendFile(path.join(DIST, 'tv.html')));
+app.get('/play', (req, res) => res.sendFile(path.join(DIST, 'play.html')));
 app.get('/api/rooms', (req, res) => res.json({ rooms: [...rooms.keys()] }));
+// Sanfter Fallback für alte Links ohne .html
+app.use((req, res, next) => {
+  if (req.method !== 'GET' || path.extname(req.path)) return next();
+  res.redirect('/');
+});
 
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
@@ -250,6 +256,11 @@ function relinkRoom(room, oldId, newId, entry) {
     const oi = room.bluff.order.indexOf(oldId); if (oi >= 0) room.bluff.order[oi] = newId;
   }
   if (room.mr && room.mr.drawerId === oldId) room.mr.drawerId = newId;
+  if (room.mrDrawer === oldId) room.mrDrawer = newId;
+  // Punkte/Chips-Maps leben außerhalb der Spiel-Objekte – auch die umziehen
+  const swapTop = (o) => { if (o && o[oldId] !== undefined && o[newId] === undefined) { o[newId] = o[oldId]; delete o[oldId]; } };
+  swapTop(room.bluffChips);
+  swapTop(room.mrScores);
   if (room.wg) {
     swap(room.wg.sheets);
     room.wg.order = room.wg.order.map(id => id === oldId ? newId : id);
@@ -534,7 +545,13 @@ function wvEndTurn(room, auto) {
   w.explTeam = w.explTeam === 'A' ? 'B' : 'A';
   const online = w.teams[w.explTeam].filter(id => (room.players.get(id) || {}).online !== false);
   const pool = online.length ? online : w.teams[w.explTeam];
-  if (!pool.length) return;
+  if (!pool.length) {
+    // Team leer → alten Timer stoppen (sonst feuert er später und flippt die Teams weiter)
+    if (w.timer) { clearTimeout(w.timer); w.timer = null; }
+    w.lastResult = '⚠️ Team ' + w.explTeam + ' ist leer – Wortverbot kann nicht weiterlaufen.';
+    broadcast(room.code);
+    return;
+  }
   w.expIdx[w.explTeam] = ((w.expIdx[w.explTeam] === undefined ? -1 : w.expIdx[w.explTeam]) + 1) % pool.length;
   w.explainerId = pool[w.expIdx[w.explTeam]];
   w.lastResult = (auto ? '⏰ Zeit um! ' : '') + 'Team ' + w.explTeam + ' ist dran – erklärt: ' + nameOf(room, w.explainerId);
@@ -575,7 +592,9 @@ io.on('connection', (socket) => {
       socket.data.code = code;
       pid = String(pid || '').slice(0, 32) || null;
       let oldId = null;
-      if (pid) for (const [id, p] of room.players) if (p.pid && p.pid === pid && id !== socket.id) { oldId = id; break; }
+      // Re-Link nur zum OFFLINE-Eintrag: ein zweiter Tab am selben Gerät (gleiche PID)
+      // darf den laufenden Sitz nicht übernehmen.
+      if (pid) for (const [id, p] of room.players) if (p.pid && p.pid === pid && id !== socket.id && p.online === false) { oldId = id; break; }
       if (oldId) {
         const kept = room.players.get(oldId);
         relinkRoom(room, oldId, socket.id, { id: socket.id, name: kept.name, pid, avatar: kept.avatar || '🙂', online: true, lastSeen: Date.now() });
@@ -606,6 +625,7 @@ io.on('connection', (socket) => {
 
   socket.on('select-game', ({ game } = {}) => {
     const room = rooms.get(socket.data.code); if (!room) return;
+    if (game === room.game) return; // gleiche Wahl im Switcher = laufendes Spiel NICHT zurücksetzen
     room.game = game; ensureGame(room, true); broadcast(room.code);
   });
 
@@ -623,6 +643,7 @@ io.on('connection', (socket) => {
     const room = rooms.get(socket.data.code); if (!room || !room.quiz || room.quiz.phase !== 'question') return;
     if (socket.id === room.hostId) return; // TV antwortet nicht
     if (room.quiz.answers[socket.id] !== undefined) return;
+    if (!Number.isInteger(choice) || choice < 0 || choice >= QUIZ[room.quiz.qIndex].choices.length) return;
     room.quiz.answers[socket.id] = choice;
     quizMaybeReveal(room);
   });
@@ -641,6 +662,15 @@ io.on('connection', (socket) => {
   });
   socket.on('chess:move', ({ from, to } = {}, cb) => {
     const room = rooms.get(socket.data.code); if (!room || !room.chess) return cb && cb({ ok: false, err: 'Kein Schachspiel' });
+    const c = room.chess;
+    let myC = c.whiteId === socket.id ? 'w' : c.blackId === socket.id ? 'b' : null;
+    if (!myC) {
+      // freien Sitz automatisch einnehmen (Casual: erster Tippen sitzt)
+      if (!c.whiteId) { c.whiteId = socket.id; myC = 'w'; }
+      else if (!c.blackId) { c.blackId = socket.id; myC = 'b'; }
+      else return cb && cb({ ok: false, err: 'Beide Sitze sind belegt' });
+    }
+    if (myC !== c.turn) return cb && cb({ ok: false, err: 'Du bist nicht am Zug (' + (c.turn === 'w' ? 'Weiß' : 'Schwarz') + ' ist dran)' });
     const r = tryMove(room.chess, String(from || '').toLowerCase(), String(to || '').toLowerCase());
     broadcast(room.code);
     cb && cb(r);
@@ -715,7 +745,7 @@ io.on('connection', (socket) => {
     const answers = {}, valid = {}, scores = {};
     for (const id of ids) { answers[id] = {}; valid[id] = {}; scores[id] = (room.slf && room.slf.scores[id]) || 0; }
     const oldTimer = room.slf && room.slf.timer;
-    room.slf = { cats: list, letter: slfNewLetter(), round: (room.slf ? room.slf.round + 1 : 1), phase: 'write', answers, valid, scores, timer: null, endsAt: Date.now() + 90000 };
+    room.slf = { cats: list, letter: slfNewLetter(), round: (room.slf ? room.slf.round + 1 : 1), phase: 'write', answers, valid, scores, submitted: {}, timer: null, endsAt: Date.now() + 90000 };
     if (oldTimer) clearTimeout(oldTimer);
     room.slf.timer = setTimeout(() => { if (room.slf && room.slf.phase === 'write') { room.slf.phase = 'reveal'; broadcast(room.code); } }, 90000);
     broadcast(room.code);
@@ -724,6 +754,13 @@ io.on('connection', (socket) => {
     const room = rooms.get(socket.data.code); if (!room || !room.slf || room.slf.phase !== 'write') return;
     if (socket.id === room.hostId || !room.slf.answers[socket.id]) return;
     for (const c of room.slf.cats) room.slf.answers[socket.id][c] = String((answers || {})[c] || '').slice(0, 30);
+    room.slf.submitted[socket.id] = true;
+    // Alle ONLINE-Spieler haben abgegeben → sofort einsammeln, nicht auf den 90-s-Timer warten
+    const online = [...room.players.values()].filter(p => p.online !== false && p.id !== room.hostId && room.slf.answers[p.id]);
+    if (online.length > 0 && online.every(p => room.slf.submitted[p.id])) {
+      if (room.slf.timer) { clearTimeout(room.slf.timer); room.slf.timer = null; }
+      room.slf.phase = 'reveal';
+    }
     broadcast(room.code);
   });
   socket.on('slf:stop', () => {
@@ -739,6 +776,7 @@ io.on('connection', (socket) => {
   });
   socket.on('slf:score', () => {
     const room = rooms.get(socket.data.code); if (!room || !room.slf) return;
+    if (room.slf.phase !== 'reveal') return; // Doppel-Auswerten = Punkte nur 1× zählen
     slfCalcScores(room);
     room.slf.phase = 'done'; broadcast(room.code);
   });
@@ -1098,6 +1136,7 @@ io.on('connection', (socket) => {
     if (!w || w.done) return cb && cb({ ok: false });
     if (w.order[w.turnIdx] !== socket.id) return cb && cb({ ok: false, err: 'Nicht am Zug' });
     if (w.rollsLeft >= 3) return cb && cb({ ok: false, err: 'Erst würfeln' });
+    if (!w.sheets[socket.id]) return cb && cb({ ok: false, err: 'Du bist nicht im Spiel' });
     if (!WG_CATS.some(([c]) => c === cat) || w.sheets[socket.id][cat] !== null) return cb && cb({ ok: false, err: 'Kategorie belegt' });
     w.sheets[socket.id][cat] = wgScore(w.dice, cat);
     wgNext(room);
@@ -1165,7 +1204,9 @@ io.on('connection', (socket) => {
     const entry = room.players.get(socket.id);
     if (entry) { entry.online = false; entry.lastSeen = Date.now(); }
     const anyOnline = [...room.players.values()].some(p => p.online !== false);
-    if (!anyOnline) { if (room.quiz?.timer) clearTimeout(room.quiz.timer); if (room.quiz?.revealTimer) clearTimeout(room.quiz.revealTimer); if (room.slf?.timer) clearTimeout(room.slf.timer); if (room.mr?.timer) clearTimeout(room.mr.timer); if (room.wv?.timer) clearTimeout(room.wv.timer); rooms.delete(code); return; }
+    // Alle offline → NICHT sofort löschen: 60-s-Gnadenfrist (TV-Display aus / Tab im Hintergrund /
+    // Netz-Hickhack) – der 60-s-Sweep räumt danach auf, ein schneller Reconnect rettet den Raum.
+    if (!anyOnline) return;
     if (room.wolf && room.wolf.alive[socket.id]) room.wolf.log.push('🚪 ' + leftName + ' kurz weg – Reconnect stellt alles wieder her.');
     if (room.bluff && room.bluff.phase !== 'done' && !room.bluff.folded[socket.id] && room.bluff.order.includes(socket.id)) {
       room.bluff.folded[socket.id] = true; room.bluff.acted.push(socket.id);

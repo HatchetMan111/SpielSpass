@@ -1,16 +1,13 @@
 'use strict';
 /* E2E + Render: Server in-process, spielt jedes Spiel mit echten Sockets,
-   fängt ALLE state-Broadcasts ab und rendert jeden durch tv.js + play.js (jsdom).
+   fängt ALLE state-Broadcasts ab und rendert jeden durch TvView + PlayView (renderToString).
    Findet echte "weißer Bildschirm / Room zu"-Bugs mit Server-Daten, nicht Hand-Fixtures. */
 process.env.PORT = '8450'; process.env.HOST = '127.0.0.1';
-const { server, rooms } = require('../server.js');
-const { JSDOM } = require('jsdom');
-const fs = require('fs');
-const path = require('path');
+const { server } = require('../server.js');
+const { renderTv, renderPlay } = require('./views/views.cjs');
 const { io } = require('socket.io-client');
 
 const U = 'http://127.0.0.1:8450';
-const PUB = path.join(__dirname, '..', 'public');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const emitP = (s, ev, d) => new Promise((res, rej) => {
   const t = setTimeout(() => rej(new Error('ACK ' + ev)), 6000);
@@ -46,17 +43,42 @@ async function main() {
   phones[0].emit('chess:seat', { color: 'w' }); phones[1].emit('chess:seat', { color: 'b' }); await sleep(300);
   await P(0, 'chess:move', { from: 'e2', to: 'e4' }); await sleep(200);
   await P(1, 'chess:move', { from: 'e7', to: 'e5' }); await sleep(200);
+  // --- Schach-Zugrecht: Unbeteiligter darf nicht ziehen ---
+  { const r = await emitP(phones[2], 'chess:move', { from: 'd2', to: 'd4' });
+    if (r.ok) { console.log('BUG: Unbeteiligter konnte Schach ziehen'); process.exitCode = 1; }
+    else console.log('PASS Schach-Zugrecht (Zuschauer abgelehnt): ' + r.err); }
+  // --- Quiz-Antwort-Validierung ---
+  tv.emit('select-game', { game: 'quiz' }); await sleep(300);
+  tv.emit('quiz:start'); await sleep(300);
+  { phones[0].emit('quiz:answer', { choice: 99 }); await sleep(200);
+    const st = states[states.length - 1];
+    if (st.quiz && st.quiz.answers && st.quiz.answers[phones[0].id] !== undefined) { console.log('BUG: Quiz-Antwort 99 wurde akzeptiert'); process.exitCode = 1; }
+    else console.log('PASS Quiz-Antwort-Validierung (choice=99 abgelehnt)');
+    phones[0].emit('quiz:answer', { choice: 1 }); await sleep(200); }
+  tv.emit('quiz:next'); await sleep(300);
   // --- Farbrausch ---
   tv.emit('select-game', { game: 'fr' }); await sleep(300);
   tv.emit('fr:start'); await sleep(400);
   phones.forEach(p => p.emit('fr:hand')); await sleep(300);
   tv.emit('fr:skip'); await sleep(200);
-  // --- SLF ---
+  // --- SLF (inkl. Auto-Reveal + Doppel-Auswertung) ---
   tv.emit('select-game', { game: 'slf' }); await sleep(300);
   tv.emit('slf:start'); await sleep(400);
-  phones.forEach(p => p.emit('slf:submit', { answers: { Stadt: 'Berlin' } })); await sleep(300);
-  tv.emit('slf:stop'); await sleep(300);
-  tv.emit('slf:score'); await sleep(300);
+  phones.forEach(p => p.emit('slf:submit', { answers: { Stadt: 'Berlin' } }));
+  await sleep(400);
+  { const st = states[states.length - 1];
+    if (st.slf && st.slf.phase === 'reveal') console.log('PASS SLF Auto-Reveal (alle abgegeben)');
+    else console.log('BUG: SLF Auto-Reveal fehlgeschlagen, phase=' + (st.slf && st.slf.phase)); }
+  tv.emit('slf:score'); await sleep(200);
+  { const st = states[states.length - 1];
+    if (st.slf && st.slf.phase === 'done') console.log('PASS SLF Auswertung');
+    else console.log('BUG: SLF Auswertung, phase=' + (st.slf && st.slf.phase));
+    const pts = st.slf && st.slf.scores ? st.slf.scores[phones[0].id] : null;
+    tv.emit('slf:score'); await sleep(200); // Doppel-Auswerten
+    const st2 = states[states.length - 1];
+    const pts2 = st2.slf.scores[phones[0].id];
+    if (pts2 === pts) console.log('PASS SLF Doppel-Auswertung ignoriert (' + pts + ' P bleibt)');
+    else { console.log('BUG: SLF Punkte verdoppelt: ' + pts + ' → ' + pts2); process.exitCode = 1; } }
   // --- Bingo ---
   tv.emit('select-game', { game: 'bingo' }); await sleep(300);
   tv.emit('bingo:start'); await sleep(300);
@@ -70,6 +92,12 @@ async function main() {
   await P(0, 'vier:drop', { col: 0 }); await P(1, 'vier:drop', { col: 1 });
   await P(0, 'vier:drop', { col: 0 }); await P(1, 'vier:drop', { col: 1 });
   await P(0, 'vier:drop', { col: 0 }); await sleep(300);
+  // --- select-game-Guard: gleiche Wahl soll nichts zurücksetzen ---
+  { const before = JSON.stringify(states[states.length - 1].vier);
+    tv.emit('select-game', { game: 'vier' }); await sleep(200);
+    const after = JSON.stringify(states[states.length - 1].vier);
+    if (before === after && states[states.length - 1].game === 'vier') console.log('PASS select-game-Guard (gleiche Wahl = kein Reset)');
+    else { console.log('BUG: select-game gleiche Wahl hat das Spiel zurückgesetzt'); process.exitCode = 1; } }
   // --- Wölfe ---
   tv.emit('select-game', { game: 'wolf' }); await sleep(300);
   await emitP(tv, 'wolf:start'); await sleep(400);
@@ -86,7 +114,7 @@ async function main() {
   await P(0, 'gw:hint', { word: 'Test', n: 2 }); await sleep(300);
   phones[3].emit('gw:guess', { idx: 0 }); await sleep(300);
   phones[3].emit('gw:pass'); await sleep(200);
-  // --- Bluff ---
+  // --- Bluff (inkl. Reconnect-Chips-Test vorbereiten: Chips notieren) ---
   tv.emit('select-game', { game: 'bluff' }); await sleep(300);
   await emitP(tv, 'bluff:start'); await sleep(400);
   phones.forEach(p => p.emit('bluff:hand')); await sleep(300);
@@ -120,40 +148,37 @@ async function main() {
   await emitP(expl, 'wv:next', { mode: 'right' }); await sleep(300);
   tv.emit('wv:endturn'); await sleep(300);
   // --- Kick + Offline-Zustände ---
+  { const st = states[states.length - 1];
+    const me = st.bluff.players.find(p => p.id === phones[2].id);
+    global.__chipsBefore = me ? me.chips : null; }
   await emitP(tv, 'host:kick', { playerId: phones[3].id }); await sleep(300);
   phones[2].io.engine.close(); await sleep(700); // offline-Punkt
   const re = await emitP(io(U), 'join-room', { code, name: 'Caro', pid: 'pCaro', avatar: '🐼' }); await sleep(300);
+  { const st = re.state || states[states.length - 1];
+    const caro = st.players.find(p => p.name === 'Caro');
+    if (caro && st.bluff) {
+      const me = st.bluff.players.find(p => p.id === caro.id);
+      const before = global.__chipsBefore;
+      if (me && me.chips === before) console.log('PASS Bluff-Chips über Reconnect gerettet (' + before + ')');
+      else console.log('BUG: Bluff-Chips nach Reconnect: vorher=' + before + ' nachher=' + (me ? me.chips : 'fehlt'));
+    } }
 
-  // ------- Alle gefangenen States durch Renderer -------
-  const htmlIds = '<div id="code"></div><div id="url"></div><canvas id="qr"></canvas><span id="pcount"></span><div id="chips"></div><div id="picker"></div><div id="stage"></div><div id="players"></div><div id="g"></div><div id="who"></div><div id="joinBox"></div><div id="joinerr"></div><div id="avrow"></div><input id="codein"/><input id="name"/><div id="metag"></div><div id="connBox"></div><div id="kickBox"></div><div id="game"></div>';
-  const srcTv = fs.readFileSync(path.join(PUB, 'tv.js'), 'utf8');
-  const srcPlay = fs.readFileSync(path.join(PUB, 'play.js'), 'utf8');
-  const shim = 'const __loc={search:"?room=AB12",origin:"http://x",host:"x",href:"http://x/tv?room=AB12"};';
-  const patch = (s) => shim + s
-    .replace(/\blocation\.search\b/g, '__loc.search')
-    .replace(/\blocation\.origin\b/g, '__loc.origin')
-    .replace(/\blocation\.host\b/g, '__loc.host')
-    .replace(/\blocation\.href\b/g, '__loc.href');
-
+  // ------- Alle gefangenen States durch React-Renderer -------
   let fail = 0, checked = 0;
-  const renderOne = (file, src, sockId, st, idx) => {
-    const dom = new JSDOM(htmlIds, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://x/play?room=AB12' });
-    const w = dom.window;
-    w.io = () => ({ on() {}, emit() {}, id: sockId, close() {} });
-    w.history = { replaceState() {} };
-    w.navigator = { vibrate() {} };
+  const BAD = /undefined|NaN|\[object Object\]/;
+  const renderOne = (kind, sockId, st, idx) => {
     try {
-      w.eval(patch(src));
-      w.eval(`S=${JSON.stringify(JSON.stringify(st))}; S=JSON.parse(S); render();`);
-      const stage = w.document.getElementById(file === 'tv.js' ? 'stage' : 'game');
-      const out = stage ? stage.innerHTML : '';
-      if (/undefined|\[object Object\]|NaN/.test(out)) {
-        console.log('MIST', file, '#' + idx, st.game, (out.match(/.{0,60}(undefined|\[object Object\]|NaN).{0,30}/) || ['?'])[0]);
+      const out = kind === 'tv'
+        ? renderTv(st, { code: st.code })
+        : renderPlay(st, sockId, { priv: {} });
+      if (BAD.test(out)) {
+        const m = out.match(/.{0,60}(undefined|NaN|\[object Object\]).{0,30}/);
+        console.log('MIST', kind, '#' + idx, st.game, (m || ['?'])[0]);
         fail++;
       }
       checked++;
     } catch (e) {
-      console.log('CRASH', file, '#' + idx, st.game, 'sock=' + sockId.slice(0, 8), e.message);
+      console.log('CRASH', kind, '#' + idx, st.game, 'sock=' + String(sockId).slice(0, 8), e.message);
       fail++;
     }
   };
@@ -166,14 +191,14 @@ async function main() {
   console.log('Abgespielt:', states.length, 'Broadcasts →', uniq.length, 'einzigartige States');
   // TV-Sicht + 2 Phone-Sichten (Anna=phones[0], Ben=phones[1])
   uniq.forEach((st, i) => {
-    renderOne('tv.js', srcTv, tv.id, st, i);
-    renderOne('play.js', srcPlay, phones[0].id, st, i);
-    renderOne('play.js', srcPlay, phones[1].id, st, i);
+    renderOne('tv', tv.id, st, i);
+    renderOne('play', phones[0].id, st, i);
+    renderOne('play', phones[1].id, st, i);
   });
   console.log(fail ? `FAIL: ${fail} Render-Fehler (von ${checked})` : `OK: ${checked} Render-Pfade sauber (echte Server-States)`);
   [tv, ...phones, re].forEach(x => { try { x.close(); } catch (e) {} });
   server.close();
   console.log('DONE-EXIT');
-  process.exit(fail ? 1 : 0);
+  process.exit(fail || process.exitCode ? 1 : 0);
 }
 main().catch(e => { console.log('E2E-FAIL:', e.message); process.exit(1); });

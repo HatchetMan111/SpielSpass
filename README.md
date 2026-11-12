@@ -7,7 +7,7 @@ Spiele (12, alle offline, alle auch ohne TV spielbar): **Quiz**, **Schach** (Bre
 **Bluff-Poker** (2–8, Hold'em light mit Chips), **Malen & Raten** (3+, Canvas auf Handy, 90 s),
 **Würfelglück** (1–6, Kniffel-Blatt mit Bonus), **Wortverbot** (4+, 2 Teams, 151 Karten, 60 s).
 
-Tech: **Node 20 + Express + Socket.IO**, Port **8080**, In-Memory Räume (kein DB nötig).
+Tech: **Node 20 + Express + Socket.IO** (Server), **React 18 + Vite** (UI, `dist/` committed – kein Build im CT), Port **8080**, In-Memory Räume (kein DB nötig).
 Proxmox-Stil: Installation wie **Proxmox VE Community Scripts** mit Einzeiler.
 
 ## Einzeiler (auf dem Proxmox-Host als root)
@@ -49,6 +49,18 @@ Erwartete Ausgabe am Ende:
 5. SLF: Buchstabe am TV/Handy, Wörter am Handy, Stopp + Auswerten von überall, ungültige Wörter antippbar. Bingo: Karte automatisch aufs Handy, „BINGO rufen“ wird geprüft. Vier: Farbe wählen, Spalte tippen. Wölfe: Rolle geheim aufs Handy, nachts handeln, tags abstimmen – Moderation von TV oder Handy.
 6. Geheimworte: Chef-Ansicht (Farb-Schlüssel) vs. Rate-Ansicht (Wörter antippen) auf dem Handy. Bluff: Hole Cards geheim, Check/Call/Fold-Buttons, Pot + Community Cards auf TV. Malen: Finger-Canvas auf Handy (5 Farben), Raten per Text, Punkte für Rater + Maler. Würfel: Würfel antippen = halten, Kategorien-Blatt, Bonus ab 63. Wortverbot: Karte nur für Erklärer + Gegner-Team sichtbar, Richtig/Skip/Verstoß-Buttons, Teamwechsel nach 60 s.
 7. **Komfort:** „🔔 DU bist am Zug“ + Ton/Vibration, Online-Punkte (●/○), Sitz/Hand/Punkte überleben WLAN-Abbrüche (autom. Reconnect, 10 Min. Karenz). Offline-Spieler bei Farbrausch per „⏭ Zug überspringen“ übergehbar.
+
+## Neu in v0.7.0 (React/Vite-UI + Stabilität)
+
+- **Kompletter UI-Neubau mit React 18 + Vite:** Startseite, TV-Host und Handy-Controller sind jetzt eigene React-Apps (Multi-Page-Build, `dist/` committed). Modernes Dark-Theme (CSS-Variablen, Gradient-Cards, Animationen), TV-Typografie mit `clamp()`, Toasts statt `alert()`, tickende Countdowns überall.
+- **Eingaben überleben Broadcasts (größter UX-Bug der alten UI):** Bei SLF, Geheimworte-Hinweis und Malen-Tipp löschte jede Broadcast-Aktualisierung (z.B. ein anderer Spieler submitet) das Feld, in das man gerade tippte. React-Local-State fixt das dauerhaft.
+- **Raum-Gnadenfrist (60 s):** Geht der TV-Socket kurz verloren (Display aus, Tab im Hintergrund, WLAN-Zicken), wurde der Raum sofort gelöscht und alle Handys flogen raus. Jetzt räumt der 60-s-Sweep erst danach auf – ein schneller Reconnect rettet alles.
+- **PID-Kollision TV/Handy gefixt:** Beide Seiten nutzten denselben `localStorage`-Key – wer TV und Handy im selben Browser testete, klaut beim Join den TV-Sitz (Join relinkete den Host). Jetzt eigene Keys + Server relinket nur noch zu *offline* Einträgen.
+- **SLF-Auswertung zählt nicht mehr doppelt** („Auswerten" mehrfach getippt = Punkte ×N), Auto-Einsammeln sobald alle abgegeben haben.
+- **Bluff-Chips & Malen-Punkte überleben den Reconnect** (waren bisher an die Socket-ID gebunden und beim Relink verloren).
+- **Schach-Zugrechte:** Nur die Sitzenden dürfen ziehen (freie Sitze werden beim ersten Zug automatisch eingenommen). Quiz-Antworten werden validiert. Spielwechsel auf das laufende Spiel resetet nicht mehr.
+- **Wortverbot-Deadlock** bei leerem Team behoben (Timer stoppt sauber).
+- **Tests auf React umgestellt:** `renderToStaticMarkup` statt jsdom – 80 Fixtures + 249 echte Server-States, dazu Vollspiel-E2E (`npm test`).
 
 ## Neu in v0.6.4 (Spiel-Dynamik)
 
@@ -116,9 +128,20 @@ curl -fsS http://<LXC-IP>:8080/api/health       # → {"ok":true,...}
 
 ```
 server.js            # Express + Socket.IO, Räume, alle Spiele-Engines (Quiz/Schach/Farbrausch/SLF/Bingo/Vier/Wölfe)
-public/              # index.html (Lobby), tv.html+tv.js (Host), play.html+play.js (Controller), style.css
+client/              # React 18 + Vite: index/tv/play (Multi-Page), 12 Spiel-Ansichten je Seite
+dist/                # committed Build-Output – der Server liefert dist/ aus, kein Node-Build im CT nötig
+test/                # render-smoke (Fixtures), e2e-render (echte Server-States ×React), gameplay-full (Vollspiele)
 partyplay.service    # systemd-Unit
 install/partyplay.sh # Proxmox LXC Install-Script
+```
+
+### Entwicklung / Tests
+
+```bash
+npm install && npm install --prefix client   # Dev-Abhängigkeiten
+npm run build         # Vite-Build → dist/
+npm test              # Render-Fixtures + E2E-Render + Vollspiel-Tests
+npm start             # Server auf :8080
 ```
 
 Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbrausch v1 ohne Stapeln. Bluff v1 Fixed-Limit ohne Erhöhen/Seite-Pots. Alles offline – keine CDN/Fonts, keine Markennamen.

@@ -1,55 +1,30 @@
 'use strict';
-/* Smoke-Test: Spielt tv.js + play.js Render-Pfade mit echtem DOM (jsdom) durch.
-   Findet Render-Crashes (weiße Seite = "geschlossen"), bevor echte Nutzer sie sehen. */
-const { JSDOM } = require('jsdom');
-const fs = require('fs');
-const path = require('path');
+/* Smoke-Test: Spielt TvView + PlayView Render-Pfade mit Hand-Fixtures durch (renderToStaticMarkup).
+   Findet Render-Crashes / undefined-NaN-Lecks, bevor echte Nutzer sie sehen. */
+const { renderTv, renderPlay } = require('./views/views.cjs');
 
-const PUB = path.join(__dirname, '..', 'public');
-const html = (id) => `<!doctype html><html><body>${id === 'tv'
-  ? '<div id="code"></div><div id="url"></div><canvas id="qr"></canvas><span id="pcount"></span><div id="chips"></div><div id="picker"></div><div id="stage"></div><div id="players"></div><div id="g"></div><div id="who"></div><div id="joinBox"></div><div id="joinerr"></div><div id="avrow"></div><div id="codein"></div><div id="name"></div><div id="metag"></div><div id="connBox"></div><div id="kickBox"></div><div id="game"></div>'
-  : ''}</body></html>`;
+let fail = 0, n = 0;
+const BAD = /undefined|NaN|\[object Object\]/;
 
-function run(file, states, label) {
-  const dom = new JSDOM(html('tv'), { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://x/tv?room=AB12' });
-  const w = dom.window;
-  // Location-Properties sind non-configurable -> eigene const Reflets im Script-Prefix injizieren
-  w.io = () => ({ on() {}, emit() {}, id: 'sock1', close() {} });
-  w.history = { replaceState() {} };
-  w.navigator = { vibrate() {} };
-  const shim = 'const __loc={search:"?room=AB12",origin:"http://x",host:"x",href:"http://x/tv?room=AB12"};';
-  const src = shim + fs.readFileSync(path.join(PUB, file), 'utf8')
-    .replace(/\blocation\.search\b/g, '__loc.search')
-    .replace(/\blocation\.origin\b/g, '__loc.origin')
-    .replace(/\blocation\.host\b/g, '__loc.host')
-    .replace(/\blocation\.href\b/g, '__loc.href');
-  let fail = 0;
-  try { w.eval(src); } catch (e) { console.log('BOOT-FAIL', label, e.message); process.exitCode = 1; return; }
-  const s = () => w.eval('S');
-  const render = () => w.eval('render && render()');
-  const bannerF = () => w.eval('typeof turnInfo==="function" ? turnInfo() : null');
-  let n = 0;
+function run(states, label) {
   for (const st of states) {
     n++;
     try {
-      w.eval(`S=${JSON.stringify(JSON.stringify(st))}; S=JSON.parse(S); lastGame=S.game;`);
-      render();
-      if (file === 'play.js' && typeof bannerF === 'function') {
-        const ti = bannerF();
-        if (ti && typeof ti.text === 'string' && /undefined|\[object/.test(ti.text)) {
-          console.log('BANNER-MIST', label, '#' + n, ti.text); fail++;
+      const tv = renderTv(st, { code: st.code });
+      const ph = renderPlay(st, 'sock1', { priv: {} });
+      for (const [out, kind] of [[tv, 'TV'], [ph, 'PHONE']]) {
+        if (BAD.test(out)) {
+          const m = out.match(/.{0,60}(undefined|NaN|\[object Object\]).{0,30}/);
+          console.log('RENDER-MIST', label, kind, st.game, (m || ['?'])[0]);
+          fail++;
         }
       }
-      const stage = w.document.getElementById(file === 'tv.js' ? 'stage' : 'game');
-      if (stage && /undefined|\[object Object\]|null/.test(stage.innerHTML)) {
-        console.log('RENDER-MIST', label, '#' + n, (stage.innerHTML.match(/.{0,60}(undefined|\[object Object\]).{0,30}/) || ['?'])[0]); fail++;
-      }
     } catch (e) {
-      console.log('RENDER-CRASH', label, '#' + n, st.game, e.message); fail++;
+      console.log('RENDER-CRASH', label, st.game, e.message);
+      fail++;
     }
   }
-  console.log(fail ? `FAIL ${label}: ${fail}/${n}` : `OK ${label}: ${n} Render-Pfade sauber`);
-  if (fail) process.exitCode = 1;
+  console.log(fail ? `FAIL ${label} (bisher)` : `OK ${label}: Pfade sauber`);
 }
 
 // ---- Fixtures: für jedes Spiel problematische Zustaende ----
@@ -127,5 +102,6 @@ const wvStates = [
 ];
 
 const all = [...quizStates, ...chessStates, ...frStates, ...slfStates, ...bingoStates, ...vierStates, ...wolfStates, ...gwStates, ...bluffStates, ...mrStates, ...wgStates, ...wvStates];
-run('tv.js', all, 'TV');
-run('play.js', all, 'PHONE');
+run(all, 'SMOKE');
+console.log(fail ? `FAIL: ${fail}/${n}` : `OK: ${n * 2} Render-Pfade (TV + Handy) sauber`);
+process.exit(fail ? 1 : 0);
