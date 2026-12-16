@@ -3,6 +3,7 @@
 
 export const GAMES = [
   { id: 'quiz', name: 'Quiz', icon: '❓', desc: 'Fragen + Punkte', min: 1 },
+  { id: 'tl', name: 'Video-Zeitleiste', icon: '🎬', desc: 'YouTube-Tore einordnen', min: 1 },
   { id: 'chess', name: 'Schach', icon: '♟', desc: '2 Spieler · Brett tippen', min: 2 },
   { id: 'fr', name: 'Farbrausch', icon: '🃏', desc: '2–6 · Kartenspiel', min: 2 },
   { id: 'slf', name: 'Stadt-Land-Fluss', icon: '✏️', desc: 'Timer + Kontrolle', min: 1 },
@@ -44,6 +45,7 @@ export function gamePhaseWaiting(state) {
   if (!state) return true;
   const g = state.game;
   if (g === 'quiz') return !state.quiz || state.quiz.phase === 'lobby';
+  if (g === 'tl') return !state.tl || state.tl.phase === 'video' || state.tl.phase === 'done';
   if (g === 'wolf') return !state.wolf || state.wolf.phase === 'lobby';
   if (g === 'mr') return !state.mr;
   return !state[g];
@@ -59,6 +61,7 @@ export function winKeyOf(state) {
   if (state.gw && state.gw.winner) return 'gw:' + state.gw.winner;
   if (state.bluff && state.bluff.phase === 'done') return 'bluff:' + (state.bluff.winners || []).join(',');
   if (state.wg && state.wg.done) return 'wg:' + (state.wg.winners || []).join(',');
+  if (state.tl && state.tl.phase === 'done') return 'tl:' + JSON.stringify(state.tl.scores || {});
   return null;
 }
 
@@ -127,6 +130,16 @@ export function turnInfo(state, myId, priv) {
     const V = state.wv;
     const mine = V.explainerId === me;
     return { key: 'wv-' + V.explainer + '-' + V.scores.A + V.scores.B, mine, text: mine ? '🔔 DU erklärst für Team ' + V.explTeam + '!' : V.explainer + ' erklärt für Team ' + V.explTeam };
+  }
+  if (state.game === 'tl' && state.tl) {
+    const T = state.tl;
+    if (T.phase === 'done') return { key: 'tl-done', mine: false, text: '🏆 Spiel beendet – Endstand auf dem TV' };
+    if (T.phase === 'video') return { key: 'tl-video-' + T.round, mine: false, text: '📺 Video läuft – schau auf den TV' };
+    if (T.phase === 'placing') {
+      const mine = !(T.haveSubmitted && T.haveSubmitted[me]);
+      return { key: 'tl-place-' + T.round, mine, text: mine ? '🔔 Jetzt einordnen!' : 'Warte auf die anderen…' };
+    }
+    if (T.phase === 'reveal') return { key: 'tl-reveal-' + T.round, mine: false, text: '✅ Auflösung: ' + (T.resolution ? T.resolution.year : '') };
   }
   return null;
 }

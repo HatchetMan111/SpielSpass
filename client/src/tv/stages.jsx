@@ -1,6 +1,7 @@
 'use strict';
 import { fmtCd, WG_CATS } from '../lib.js';
 import { Card, Countdown, PCard, Piece, PicCanvas } from '../ui.jsx';
+import { YtPlayer } from '../yt.jsx';
 
 // ---------- TV-Stage: 12 Spiel-Ansichten (reine Funktionen von state) ----------
 
@@ -281,6 +282,70 @@ export function WvStage({ st, state, now }) {
         <Card><h2>Team B</h2>{st.teams.B.join(', ') || '–'}</Card>
       </div>
       {st.lastResult && <Card className="center">{st.lastResult}</Card>}
+    </>
+  );
+}
+
+// ---------- Video-Zeitleiste (YouTube-Tore) ----------
+export function TlStage({ st, state, emit, now }) {
+  if (!st) return <div className="tv-big">Video-Zeitleiste bereit – „Spiel starten“ drücken</div>;
+  if (st.phase === 'done') {
+    return (
+      <Card>
+        <h2>🏁 Endergebnis</h2>
+        <RankList rank={rankOf(state, st.scores || {})} />
+        <p className="muted center">Titel &amp; Videos pflegen unter <a href="/admin">/admin</a></p>
+      </Card>
+    );
+  }
+  if (st.phase === 'reveal') {
+    const res = st.resolution || {};
+    const results = st.results || [];
+    return (
+      <>
+        <div className="muted center">Runde {st.round + 1} / {st.total} – Auflösung</div>
+        <div className="tl-year-big">{res.year}</div>
+        <div className="tv-big">{res.title}</div>
+        <Card>
+          <h2>Eingeordnet</h2>
+          {results.map(r => (
+            <div key={r.id} className="player-line">
+              {r.ok ? '✅' : '❌'} {r.name} {r.ok ? <b className="ok">+100</b> : <span className="muted">+0</span>}
+            </div>
+          ))}
+          {!results.length && <span className="muted">Keine Spieler</span>}
+        </Card>
+        <p className="muted center">„Weiter →“ für die nächste Runde.</p>
+      </>
+    );
+  }
+  if (st.phase === 'placing') {
+    const players = state.players.filter(p => p.id !== state.hostId);
+    return (
+      <>
+        <div className="muted center">
+          Runde {st.round + 1} / {st.total} – am Handy einordnen! <b>{st.submitted} / {st.needed}</b> <Countdown endsAt={st.endsAt} now={now} />
+        </div>
+        <div className="tv-big">📍 Wo gehört das Tor hin?</div>
+        <Card>
+          {players.length
+            ? players.map(p => (
+              <div key={p.id} className="player-line">
+                {(st.haveSubmitted && st.haveSubmitted[p.id]) ? '✅' : '⏳'} {p.name}
+              </div>
+            ))
+            : <span className="muted">Keine Spieler – „Weiter“ für die Auflösung.</span>}
+        </Card>
+      </>
+    );
+  }
+  // Phase video: TV spielt das Torvideo, Jahr/Titel bleiben bis zur Auflösung verborgen
+  return (
+    <>
+      <div className="muted center">Runde {st.round + 1} / {st.total} · Welches Jahr? · Schau auf den TV</div>
+      <YtPlayer key={st.round + ':' + st.videoId} videoId={st.videoId} start={st.start || 0} end={st.end || 0}
+        onEnded={() => emit && emit('tl:videoEnded')} />
+      <p className="muted center">Danach am Handy in die Zeitlinie einordnen. Titel &amp; Jahr gibt's erst bei der Auflösung.</p>
     </>
   );
 }

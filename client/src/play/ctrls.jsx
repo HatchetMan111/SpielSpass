@@ -1,8 +1,9 @@
 'use strict';
-import { useCallback, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { AVATARS, FR_COLORS, FR_LABEL, PIECES_W, PIECES_B, WG_CATS, MR_COLORS } from '../lib.js';
 import { useNow } from '../hooks.js';
 import { Card, Btn, PCard, PicCanvas } from '../ui.jsx';
+import { YtPlayer } from '../yt.jsx';
 
 // ---------- Handy-Controller: 12 Spiele ----------
 // Alle Komponenten sind rein (props: st=Spiel-Substate, state, myId, emit, priv=private Socket-Daten)
@@ -477,8 +478,129 @@ export function WvCtrl({ st, myId, emit, vcard, toast }) {
   );
 }
 
-export function AvatarPicker({ value, onPick }) {
+// ---------- Video-Zeitleiste (YouTube-Tore) ----------
+function gapText(timeline, gap) {
+  const before = gap > 0 ? timeline[gap - 1] : null;
+  const after = gap < timeline.length ? timeline[gap] : null;
+  if (before && after) return 'zwischen ' + before.year + ' und ' + after.year;
+  if (after) return 'früher als ' + after.year;
+  if (before) return 'später als ' + before.year;
+  return 'an den Anfang';
+}
+
+export function TlCtrl({ st, state, myId, emit, tl, toast }) {
+  const [sel, setSel] = useState(null);
+  const [sentLocal, setSentLocal] = useState(false);
+  const [showPlayer, setShowPlayer] = useState(false);
+  const [phoneEnded, setPhoneEnded] = useState(false);
+  const roundKey = st ? st.round + ':' + st.phase : 'none';
+  useEffect(() => { if (st) emit('tl:mine'); }, [roundKey, st && st.videoId, emit]);
+  useEffect(() => { setSel(null); setSentLocal(false); setShowPlayer(false); setPhoneEnded(false); }, [roundKey]);
+
+  if (!st) {
+    return <Card>Video-Zeitleiste bereit – „Spiel starten“ unten antippen. Videos &amp; Anker unter <a href="/admin">/admin</a> pflegen.</Card>;
+  }
+  const mine = tl && tl.round === st.round ? tl : null;
+  const timeline = (mine && mine.timeline) || (st.anchors || []).map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true }));
+  const submitted = sentLocal || (mine && mine.submission !== null && mine.submission !== undefined) || !!(st.haveSubmitted && st.haveSubmitted[myId]);
+
+  if (st.phase === 'video') {
+    return (
+      <Card>
+        <h2>🎬 Runde {st.round + 1} / {st.total}</h2>
+        <div className="tv-big">📺 Schau auf den TV</div>
+        <p className="muted center">Das Torvideo läuft auf dem Fernseher. Danach ordnest du es in deine Zeitlinie ein.</p>
+        <Btn kind="alt" onClick={() => setShowPlayer(v => !v)}>{showPlayer ? 'Video-Player ausblenden' : '▶ Video hier öffnen (ohne TV)'}</Btn>
+        {showPlayer && (
+          <>
+            <YtPlayer key={st.round + ':' + st.videoId} videoId={st.videoId} start={st.start || 0} end={st.end || 0}
+              onEnded={() => setPhoneEnded(true)} label="Video hier starten" />
+            {phoneEnded
+              ? <Btn kind="warn" onClick={() => emit('tl:videoEnded')}>✅ Video fertig – jetzt einordnen</Btn>
+              : <p className="muted center">Ohne TV: Video ansehen, danach erscheint hier „Video fertig“.</p>}
+          </>
+        )}
+      </Card>
+    );
+  }
+
+  if (st.phase === 'placing') {
+    return (
+      <Card>
+        <h2>📍 Wo gehört dieses Tor hin? <CountdownInline endsAt={st.endsAt} /></h2>
+        <p className="muted center">Tippe die passende Lücke in deiner Zeitlinie – dann bestätigen.</p>
+        <div className="tl-list">
+          {timeline.map((c, i) => (
+            <Fragment key={c.id || i}>
+              <button type="button" className={'tl-gap' + (sel === i ? ' sel' : '')} disabled={submitted} onClick={() => setSel(i)}>
+                {sel === i ? '👉 ' : ''}{gapText(timeline, i)}
+              </button>
+              <div className={'tl-card' + (c.anchor ? ' anchor' : '')}>
+                <span className="tl-year">{c.year}</span>
+                <span className="tl-title">{c.title}</span>
+              </div>
+            </Fragment>
+          ))}
+          <button type="button" className={'tl-gap' + (sel === timeline.length ? ' sel' : '')} disabled={submitted} onClick={() => setSel(timeline.length)}>
+            {sel === timeline.length ? '👉 ' : ''}{gapText(timeline, timeline.length)}
+          </button>
+        </div>
+        {submitted ? (
+          <div className="tl-wait">✅ Eingeordnet – warte auf die anderen…</div>
+        ) : (
+          <>
+            <Btn disabled={sel === null} onClick={() => {
+              if (sel === null) return;
+              emit('tl:place', { gap: sel }, r => {
+                if (r && r.ok) { setSentLocal(true); toast('Eingeordnet ✓'); }
+                else toast((r && r.err) || 'Geht gerade nicht');
+              });
+            }}>{sel === null ? 'Lücke wählen' : '✅ Hier einordnen'}</Btn>
+            {sel !== null && <Btn kind="alt" onClick={() => setSel(null)}>Auswahl aufheben</Btn>}
+          </>
+        )}
+      </Card>
+    );
+  }
+
+  if (st.phase === 'reveal') {
+    const res = st.resolution || {};
+    const result = (mine && mine.result) || ((st.results || []).find(r => r.id === myId) || null);
+    const beforeTimeline = timeline.filter(c => !(c.year === res.year && !c.anchor));
+    return (
+      <Card>
+        <div className="center muted">Runde {st.round + 1} / {st.total} – Auflösung</div>
+        <div className="tl-year-big">{res.year}</div>
+        <div className="center tv-big">{res.title}</div>
+        {result ? (result.ok
+          ? <div className="tv-big ok">✅ Richtig! +100</div>
+          : (
+            <>
+              <div className="tv-big bad">❌ Leider falsch</div>
+              <div className="center">Richtig wäre: <b>{gapText(beforeTimeline, res.correctGap)}</b></div>
+              {result.gap !== null && <div className="center muted">Deine Wahl: {gapText(beforeTimeline, result.gap)}</div>}
+            </>
+          ))
+          : <div className="center muted">Du warst in dieser Runde nicht dabei.</div>}
+        <div className="center muted" style={{ marginTop: 8 }}>Punkte: <b>{mine ? mine.score : (st.scores[myId] || 0)}</b> · Weiter am TV</div>
+      </Card>
+    );
+  }
+
+  // done
+  const rows = state.players.filter(p => p.id !== state.hostId)
+    .map(p => ({ name: p.name, s: (st.scores || {})[p.id] || 0 }))
+    .sort((a, b) => b.s - a.s);
   return (
+    <Card>
+      <h2>🏁 Fertig!</h2>
+      <div className="tv-big">Du: {(mine ? mine.score : (st.scores[myId] || 0))} P</div>
+      {rows.map((r, i) => <div key={i} className="rank-line">{i + 1}. {r.name} – {r.s} P</div>)}
+    </Card>
+  );
+}
+
+export function AvatarPicker({ value, onPick }) {  return (
     <div className="avrow">
       {AVATARS.map(a => (
         <button key={a} type="button" className={a === value ? 'sel' : ''} onClick={() => onPick(a)}>{a}</button>

@@ -101,7 +101,15 @@ const wvStates = [
   { ...base, game: 'wv', wv: { teams: { A: [], B: ['Zwei'] }, explTeam: 'B', explainer: 'Zwei', explainerId: 'p2', scores: { A: 0, B: 0 }, left: 0, lastResult: null } },
 ];
 
-const all = [...quizStates, ...chessStates, ...frStates, ...slfStates, ...bingoStates, ...vierStates, ...wolfStates, ...gwStates, ...bluffStates, ...mrStates, ...wgStates, ...wvStates];
+const tlStates = [
+  { ...base, game: 'tl', tl: null },
+  { ...base, game: 'tl', tl: { phase: 'video', round: 0, total: 3, videoId: 'aaaaaaaaaaa', start: 0, end: 0, anchors: [{ year: 1963, title: 'Bundesliga' }], submitted: 0, needed: 2, haveSubmitted: {}, endsAt: null, scores: { sock1: 0, p2: 0 }, resolution: null, results: null } },
+  { ...base, game: 'tl', tl: { phase: 'placing', round: 0, total: 3, videoId: 'aaaaaaaaaaa', start: 0, end: 0, anchors: [{ year: 1963, title: 'Bundesliga' }], submitted: 1, needed: 2, haveSubmitted: { p2: true }, endsAt: Date.now() + 30000, scores: { sock1: 0, p2: 0 }, resolution: null, results: null } },
+  { ...base, game: 'tl', tl: { phase: 'reveal', round: 0, total: 3, videoId: 'aaaaaaaaaaa', start: 0, end: 0, anchors: [{ year: 1963, title: 'Bundesliga' }], submitted: 2, needed: 2, haveSubmitted: { sock1: true, p2: true }, endsAt: null, scores: { sock1: 100, p2: 0 }, resolution: { year: 1998, title: 'Tor X', correctGap: 1 }, results: [{ id: 'sock1', name: 'Ich', ok: true, points: 100, gap: 1, correctGap: 1 }, { id: 'p2', name: 'Zwei', ok: false, points: 0, gap: 0, correctGap: 1 }] } },
+  { ...base, game: 'tl', tl: { phase: 'done', round: 3, total: 3, videoId: null, start: 0, end: 0, anchors: [], submitted: 0, needed: 2, haveSubmitted: {}, endsAt: null, scores: { sock1: 200, p2: 100 }, resolution: null, results: null } },
+];
+
+const all = [...quizStates, ...chessStates, ...frStates, ...slfStates, ...bingoStates, ...vierStates, ...wolfStates, ...gwStates, ...bluffStates, ...mrStates, ...wgStates, ...wvStates, ...tlStates];
 run(all, 'SMOKE');
 console.log(fail ? `FAIL: ${fail}/${n}` : `OK: ${n * 2} Render-Pfade (TV + Handy) sauber`);
 process.exit(fail ? 1 : 0);

@@ -3,3 +3,6 @@ test/views/
 *.log
 *.pid
 .DS_Store
+
+# Video-Zeitleiste: Inhalt (YouTube-Links) bleibt lokal im LXC
+data/

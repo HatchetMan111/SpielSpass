@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const R = (p) => resolve(dirname(fileURLToPath(import.meta.url)), p);
 
-// Multi-Page-Build: Startseite, TV-Host, Handy-Controller → dist/ (wird committed)
+// Multi-Page-Build: Startseite, TV-Host, Handy-Controller, Admin → dist/ (wird committed)
 export default defineConfig({
   root: __dirname,
   plugins: [react()],
@@ -17,6 +17,7 @@ export default defineConfig({
         index: R('index.html'),
         tv: R('tv.html'),
         play: R('play.html'),
+        admin: R('admin.html'),
       },
     },
   },

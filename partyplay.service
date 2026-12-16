@@ -1,5 +1,5 @@
 [Unit]
-Description=PartyPlay – lokale TV+Handy Partyspiele (12 Spiele: Quiz bis Wortverbot)
+Description=PartyPlay – lokale TV+Handy Partyspiele (13 Spiele inkl. Video-Zeitleiste)
 After=network-online.target
 Wants=network-online.target
 

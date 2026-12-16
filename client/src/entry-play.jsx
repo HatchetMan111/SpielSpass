@@ -106,6 +106,7 @@ function PlayApp() {
   useSockEvent(sock.current, 'bhand', h => setPriv(p => ({ ...p, bhand: h })));
   useSockEvent(sock.current, 'mword', w => setPriv(p => ({ ...p, mword: w })));
   useSockEvent(sock.current, 'vcard', c => setPriv(p => ({ ...p, vcard: c })));
+  useSockEvent(sock.current, 'tl:you', d => setPriv(p => ({ ...p, tl: d })));
 
   // "Du bist dran"-Ton/Vibration + Sieg-Fanfare (einmal pro Key)
   useEffect(() => {

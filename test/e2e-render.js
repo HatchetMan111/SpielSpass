@@ -3,7 +3,9 @@
    fängt ALLE state-Broadcasts ab und rendert jeden durch TvView + PlayView (renderToString).
    Findet echte "weißer Bildschirm / Room zu"-Bugs mit Server-Daten, nicht Hand-Fixtures. */
 process.env.PORT = '8450'; process.env.HOST = '127.0.0.1';
+process.env.PARTYPLAY_DATA = require('path').join(require('os').tmpdir(), 'pp-e2e-data-' + process.pid);
 const { server } = require('../server.js');
+const content = require('../server/content.js');
 const { renderTv, renderPlay } = require('./views/views.cjs');
 const { io } = require('socket.io-client');
 
@@ -17,6 +19,13 @@ const emitP = (s, ev, d) => new Promise((res, rej) => {
 
 async function main() {
   await new Promise(r => server.listen(8450, '127.0.0.1', r));
+  content.save({
+    anchors: [{ year: 1963, title: 'Bundesliga' }, { year: 2010, title: 'WM' }],
+    videos: [
+      { id: 'aaaaaaaaaaa', videoId: 'aaaaaaaaaaa', title: 'Tor A', year: 1980, active: true },
+      { id: 'bbbbbbbbbbb', videoId: 'bbbbbbbbbbb', title: 'Tor B', year: 2000, active: true },
+    ],
+  });
   const tv = io(U); const states = [];
   tv.on('state', s => states.push(s));
   await new Promise(r => tv.on('connect', r));
@@ -147,6 +156,21 @@ async function main() {
   const expl = [tv, ...phones].find(x => x.id === wvState.wv.explainerId);
   await emitP(expl, 'wv:next', { mode: 'right' }); await sleep(300);
   tv.emit('wv:endturn'); await sleep(300);
+  // --- Video-Zeitleiste (YouTube-Tore) ---
+  tv.emit('select-game', { game: 'tl' }); await sleep(250);
+  await emitP(tv, 'tl:start'); await sleep(300);
+  phones.forEach(p => p.emit('tl:mine')); await sleep(200);
+  tv.emit('tl:videoEnded'); await sleep(250);
+  phones[0].emit('tl:place', { gap: 0 }); phones[1].emit('tl:place', { gap: 1 });
+  phones[2].emit('tl:place', { gap: 0 }); phones[3].emit('tl:place', { gap: 0 });
+  await sleep(350);
+  tv.emit('tl:next'); await sleep(250);
+  tv.emit('tl:videoEnded'); await sleep(250);
+  phones.forEach(p => p.emit('tl:place', { gap: 0 })); await sleep(350);
+  tv.emit('tl:next'); await sleep(250);
+  { const st = states[states.length - 1];
+    if (st.tl && st.tl.phase === 'done' && Object.keys(st.tl.scores).length === 4) console.log('PASS Video-Zeitleiste bis done gespielt');
+    else { console.log('BUG: Video-Zeitleiste nicht bis done, phase=' + (st.tl && st.tl.phase)); process.exitCode = 1; } }
   // --- Kick + Offline-Zustände ---
   { const st = states[states.length - 1];
     const me = st.bluff.players.find(p => p.id === phones[2].id);

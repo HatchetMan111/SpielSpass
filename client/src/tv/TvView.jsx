@@ -3,7 +3,7 @@ import { GAMES } from '../lib.js';
 import { Card, Btn, Chip, QR, Countdown } from '../ui.jsx';
 import {
   QuizStage, ChessStage, FrStage, SlfStage, BingoStage, VierStage,
-  WolfStage, GwStage, BluffStage, MrStage, WgStage, WvStage,
+  WolfStage, GwStage, BluffStage, MrStage, WgStage, WvStage, TlStage,
 } from './stages.jsx';
 
 // TV-Gesamtansicht (reine Props – Socket-Wiring passiert in entry-tv.jsx)
@@ -71,6 +71,7 @@ export function TvView({ state, emit, code, url, now, toast }) {
           let sc = '';
           if (state.quiz) sc = ' – ' + (state.quiz.scores[p.id] || 0) + ' P';
           if (state.slf) sc = ' – ' + (state.slf.scores[p.id] || 0) + ' P';
+          if (state.tl) sc = ' – ' + (state.tl.scores[p.id] || 0) + ' P';
           return (
             <div key={p.id} className="player-line">
               <span className={p.online === false ? 'off' : 'on'}>●</span> {p.name}
@@ -88,6 +89,7 @@ function Stage({ state, emit, now }) {
   const st = state[state.game];
   switch (state.game) {
     case 'quiz': return <QuizStage st={st} state={state} now={now} />;
+    case 'tl': return <TlStage st={st} state={state} emit={emit} now={now} />;
     case 'chess': return <ChessStage st={st} state={state} />;
     case 'fr': return <FrStage st={st} state={state} />;
     case 'slf': return <SlfStage st={st} state={state} emit={emit} now={now} />;
@@ -109,6 +111,7 @@ function GameControls({ state, emit, toast }) {
     : <Btn key={ev} kind="alt" onClick={() => emit(ev)}>{label}</Btn>;
   switch (state.game) {
     case 'quiz': return <>{B('quiz:start', 'Quiz starten', 1)}{B('quiz:next', 'Weiter →')}</>;
+    case 'tl': return <>{B('tl:start', 'Spiel starten', 1)}{B('tl:skipVideo', '⏭ Video überspringen')}{B('tl:next', 'Weiter →')}</>;
     case 'chess': return <>{B('chess:reset', 'Neues Spiel')}</>;
     case 'fr': return <>{B('fr:start', 'Karten geben', 1)}{B('fr:skip', '⏭ Zug überspringen (bei Offline)')}</>;
     case 'slf': return <>{B('slf:start', 'Runde starten (Zufallsbuchstabe)', 1)}{B('slf:stop', 'Stopp! (Einsammeln)')}<CountdownHint state={state} />{B('slf:score', 'Auswerten →')}</>;

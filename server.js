@@ -4,9 +4,11 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const content = require('./server/content.js');
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const HOST = process.env.HOST || '0.0.0.0';
+const TL_PLACE_MS = Math.max(500, parseInt(process.env.TL_PLACE_MS || '45000', 10) || 45000);
 
 const app = express();
 app.use(express.json());
@@ -16,7 +18,25 @@ app.use(express.static(DIST));
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'partyplay', time: new Date().toISOString() }));
 app.get('/tv', (req, res) => res.sendFile(path.join(DIST, 'tv.html')));
 app.get('/play', (req, res) => res.sendFile(path.join(DIST, 'play.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(DIST, 'admin.html')));
 app.get('/api/rooms', (req, res) => res.json({ rooms: [...rooms.keys()] }));
+
+// Video-Zeitleiste: Inhalte (YouTube-Links) lesen/schreiben – LAN-lokal, kein Login wie im Rest der App
+const wrapApi = (fn) => async (req, res) => {
+  try {
+    const out = await fn(req);
+    res.json({ ok: true, ...(out || {}) });
+  } catch (e) {
+    if (e && e.userError) return res.status(400).json({ ok: false, err: e.message });
+    console.error('[partyplay] API-Fehler:', e && e.stack || e);
+    res.status(500).json({ ok: false, err: 'Serverfehler' });
+  }
+};
+app.get('/api/videos', wrapApi(async () => content.load()));
+app.post('/api/videos', wrapApi(async req => content.addVideo(req.body || {})));
+app.put('/api/videos/:id', wrapApi(async req => content.updateVideo(req.params.id, req.body || {})));
+app.delete('/api/videos/:id', wrapApi(async req => content.deleteVideo(req.params.id)));
+app.put('/api/anchors', wrapApi(async req => content.setAnchors((req.body || {}).anchors)));
 // Sanfter Fallback für alte Links ohne .html
 app.use((req, res, next) => {
   if (req.method !== 'GET' || path.extname(req.path)) return next();
@@ -73,6 +93,7 @@ function roomState(room) {
     mr: room.mr ? { drawerId: room.mr.drawerId, drawer: nameOf(room, room.mr.drawerId), wordLen: room.mr.wordLen, strokes: room.mr.strokes, phase: room.mr.phase, round: room.mr.round, guessed: room.mr.guessed.map(id => nameOf(room, id)), logExtra: room.mr.logExtra || null, scores: room.mrScores || {}, endsAt: room.mr.endsAt || null } : null,
     wg: room.wg ? { order: room.wg.order, turnId: room.wg.done ? null : room.wg.order[room.wg.turnIdx], turn: room.wg.done ? null : nameOf(room, room.wg.order[room.wg.turnIdx]), dice: room.wg.dice, held: room.wg.held, rollsLeft: room.wg.rollsLeft, sheets: room.wg.sheets, totals: Object.fromEntries(room.wg.order.map(id => [id, wgTotal(room.wg.sheets[id])])), done: room.wg.done, winners: (room.wg.winners || []).map(id => nameOf(room, id)) } : null,
     wv: room.wv ? { teams: { A: room.wv.teams.A.map(id => nameOf(room, id)), B: room.wv.teams.B.map(id => nameOf(room, id)) }, explTeam: room.wv.explTeam, explainer: nameOf(room, room.wv.explainerId), explainerId: room.wv.explainerId, scores: room.wv.scores, left: room.wv.deck.length - (room.wv.cardIdx % room.wv.deck.length), lastResult: room.wv.lastResult, endsAt: room.wv.endsAt || null } : null,
+    tl: room.tl ? tlState(room) : null,
   };
 }
 function nameOf(room, id) { const p = room.players.get(id); return p ? p.name : null; }
@@ -116,6 +137,10 @@ function removePlayer(room, id) {
     room.wv.teams.A = room.wv.teams.A.filter(x => x !== id);
     room.wv.teams.B = room.wv.teams.B.filter(x => x !== id);
     if (room.wv.explainerId === id) wvEndTurn(room, false);
+  }
+  if (room.tl) {
+    delete room.tl.timelines[id]; delete room.tl.submissions[id]; delete room.tl.scores[id];
+    if (room.tl.results) delete room.tl.results[id];
   }
 }
 function broadcast(code) { const r = rooms.get(code); if (r) io.to(code).emit('state', roomState(r)); }
@@ -269,6 +294,10 @@ function relinkRoom(room, oldId, newId, entry) {
     room.wv.teams.A = room.wv.teams.A.map(id => id === oldId ? newId : id);
     room.wv.teams.B = room.wv.teams.B.map(id => id === oldId ? newId : id);
     if (room.wv.explainerId === oldId) room.wv.explainerId = newId;
+  }
+  if (room.tl) {
+    swap(room.tl.timelines); swap(room.tl.submissions); swap(room.tl.scores);
+    if (room.tl.results) swap(room.tl.results);
   }
 }
 
@@ -603,6 +632,7 @@ io.on('connection', (socket) => {
       }
       ensureGame(room);
       if (room.quiz && room.quiz.scores[socket.id] === undefined) room.quiz.scores[socket.id] = 0;
+      if (room.tl) tlEnsurePlayer(room, socket.id);
       if (room.slf && room.slf.phase === 'write' && socket.id !== room.hostId && room.slf.answers[socket.id] === undefined) {
         room.slf.answers[socket.id] = {}; room.slf.valid[socket.id] = {}; room.slf.scores[socket.id] = 0;
       }
@@ -617,6 +647,7 @@ io.on('connection', (socket) => {
     if (!room || socket.id !== room.hostId) return cb && cb({ ok: false, err: 'Nur der Host (TV)' });
     if (!playerId || !room.players.has(playerId) || playerId === room.hostId) return cb && cb({ ok: false });
     removePlayer(room, playerId);
+    if (room.tl && room.tl.phase === 'placing') tlMaybeReveal(room);
     const s = io.sockets.sockets.get(playerId);
     if (s) { try { s.emit('kicked'); s.disconnect(true); } catch (e) {} }
     broadcast(room.code);
@@ -650,6 +681,48 @@ io.on('connection', (socket) => {
   socket.on('quiz:next', () => {
     const room = rooms.get(socket.data.code); if (!room || !room.quiz) return;
     quizNext(room);
+  });
+
+  // Video-Zeitleiste (YouTube-Tore): Video → Einordnen → Auflösung
+  socket.on('tl:start', (cb) => {
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
+    try { tlStart(room); cb && cb({ ok: true }); }
+    catch (e) { cb && cb({ ok: false, err: (e && e.userError && e.message) || 'Start fehlgeschlagen' }); }
+  });
+  socket.on('tl:videoEnded', () => {
+    const room = rooms.get(socket.data.code); if (!room) return;
+    tlToPlacing(room);
+  });
+  socket.on('tl:skipVideo', () => {
+    const room = rooms.get(socket.data.code); if (!room) return;
+    tlToPlacing(room);
+  });
+  socket.on('tl:place', ({ gap } = {}, cb) => {
+    const room = rooms.get(socket.data.code); const tl = room && room.tl;
+    if (!tl || tl.phase !== 'placing') return cb && cb({ ok: false, err: 'Gerade nichts einzuordnen' });
+    if (socket.id === room.hostId || !tl.timelines[socket.id]) return cb && cb({ ok: false, err: 'Du bist nicht im Spiel' });
+    if (tl.submissions[socket.id] !== undefined) return cb && cb({ ok: false, err: 'Schon eingeordnet' });
+    const len = tl.timelines[socket.id].length;
+    if (!Number.isInteger(gap) || gap < 0 || gap > len) return cb && cb({ ok: false, err: 'Ungültige Position' });
+    tl.submissions[socket.id] = gap;
+    cb && cb({ ok: true });
+    tlMaybeReveal(room);
+  });
+  socket.on('tl:next', () => {
+    const room = rooms.get(socket.data.code); if (!room || !room.tl) return;
+    tlNext(room);
+  });
+  socket.on('tl:mine', () => {
+    const room = rooms.get(socket.data.code); const tl = room && room.tl;
+    if (!tl) return socket.emit('tl:you', null);
+    socket.emit('tl:you', {
+      round: tl.round, phase: tl.phase, total: tl.deck.length,
+      timeline: tl.timelines[socket.id] || null,
+      submission: tl.submissions[socket.id] === undefined ? null : tl.submissions[socket.id],
+      result: tl.results ? (tl.results[socket.id] || null) : null,
+      score: tl.scores[socket.id] || 0,
+      anchors: tl.anchors,
+    });
   });
 
   // Schach
@@ -1215,11 +1288,14 @@ io.on('connection', (socket) => {
     }
     // Hänge-Schutz: wartende Spiele prüfen, ob alle Übrigen fertig sind (Quiz)
     if (room.quiz && room.quiz.phase === 'question') quizMaybeReveal(room);
+    if (room.tl && room.tl.phase === 'placing') tlMaybeReveal(room);
     broadcast(code);
   });
 });
 
 function ensureGame(room, reset) {
+  if (reset && room.game !== 'tl' && room.tl) { if (room.tl.timer) clearTimeout(room.tl.timer); room.tl = null; }
+  if (room.game === 'tl' && (!room.tl || reset)) { if (room.tl && room.tl.timer) clearTimeout(room.tl.timer); room.tl = null; }
   if (room.game === 'quiz' && (!room.quiz || reset)) { if (room.quiz?.timer) clearTimeout(room.quiz.timer); if (room.quiz?.revealTimer) clearTimeout(room.quiz.revealTimer); room.quiz = { qIndex: 0, scores: Object.fromEntries([...room.players.keys()].map(id => [id, 0])), answers: {}, phase: 'lobby', lastResult: null, timer: null, revealTimer: null }; }
   if (room.game === 'chess' && (!room.chess || reset)) room.chess = { board: initBoard(), turn: 'w', history: [], whiteId: null, blackId: null };
   if (room.game === 'fr' && (!room.fr || reset)) room.fr = null;
@@ -1275,6 +1351,121 @@ function quizReveal(room) {
   room.quiz.revealTimer = setTimeout(() => quizNext(room), 6000);
 }
 
+// ---------- Video-Zeitleiste (YouTube-Tore, Vorbild GOALSTAR) ----------
+// Jede:r Spieler:in hat eine eigene Zeitlinie (Anker + richtig einsortierte Karten).
+// Phasen: video (TV spielt das Video) → placing (Handy ordnet ein) → reveal → done.
+// Jahr/Titel des laufenden Videos verlassen den Server erst bei reveal.
+function tlState(room) {
+  const tl = room.tl;
+  if (!tl) return null;
+  const cur = tl.deck[tl.round] || null;
+  const needed = [...room.players.values()].filter(p => p.id !== room.hostId && p.online !== false).length;
+  return {
+    phase: tl.phase,
+    round: tl.round,
+    total: tl.deck.length,
+    videoId: cur ? cur.videoId : null,
+    start: cur ? cur.start : 0,
+    end: cur ? cur.end : 0,
+    anchors: tl.anchors,
+    submitted: Object.keys(tl.submissions).length,
+    needed,
+    haveSubmitted: Object.fromEntries(Object.keys(tl.submissions).map(id => [id, true])),
+    endsAt: tl.endsAt || null,
+    scores: tl.scores,
+    resolution: tl.phase === 'reveal' && cur ? { year: cur.year, title: cur.title || 'Torvideo', correctGap: tl.correctGap } : null,
+    results: tl.phase === 'reveal' && tl.results
+      ? Object.entries(tl.results).map(([id, r]) => ({ id, name: nameOf(room, id) || 'Spieler', ok: r.ok, points: r.points, gap: r.gap, correctGap: r.correctGap }))
+      : null,
+  };
+}
+function tlEnsurePlayer(room, id) {
+  const tl = room.tl;
+  if (!tl || !id || id === room.hostId) return;
+  if (!tl.timelines[id]) {
+    tl.timelines[id] = tl.anchors.map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true })).sort((a, b) => a.year - b.year);
+  }
+  if (tl.scores[id] === undefined) tl.scores[id] = 0;
+}
+function tlStart(room) {
+  const data = content.load();
+  const pool = data.videos.filter(v => v.active);
+  if (!pool.length) { const e = new Error('Keine aktiven Videos – bitte unter /admin anlegen.'); e.userError = true; throw e; }
+  const deck = pool.map(v => ({ id: v.id, videoId: v.videoId, title: v.title, year: v.year, start: v.start || 0, end: v.end || 0 }));
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  if (room.tl && room.tl.timer) clearTimeout(room.tl.timer);
+  room.game = 'tl';
+  room.tl = {
+    deck, anchors: data.anchors.map(a => ({ year: a.year, title: a.title })),
+    round: 0, phase: 'video', timelines: {}, submissions: {}, results: null, scores: {},
+    endsAt: null, timer: null, correctGap: null,
+  };
+  for (const id of room.players.keys()) tlEnsurePlayer(room, id);
+  broadcast(room.code);
+}
+function tlToPlacing(room) {
+  const tl = room.tl;
+  if (!tl || tl.phase !== 'video') return;
+  if (tl.timer) clearTimeout(tl.timer);
+  tl.phase = 'placing';
+  tl.submissions = {}; tl.results = null; tl.correctGap = null;
+  tl.endsAt = Date.now() + TL_PLACE_MS;
+  tl.timer = setTimeout(() => {
+    const r = rooms.get(room.code);
+    if (!r || r.tl !== tl) return;
+    tl.timer = null;
+    tlReveal(room);
+  }, TL_PLACE_MS);
+  broadcast(room.code);
+  tlMaybeReveal(room);
+}
+function tlMaybeReveal(room) {
+  const tl = room.tl;
+  if (!tl || tl.phase !== 'placing') return;
+  const neededIds = [...room.players.values()].filter(p => p.online !== false && p.id !== room.hostId).map(p => p.id);
+  const all = neededIds.every(id => tl.submissions[id] !== undefined);
+  if (all) tlReveal(room);
+  else broadcast(room.code);
+}
+function tlReveal(room) {
+  const tl = room.tl;
+  if (!tl || tl.phase !== 'placing') return;
+  if (tl.timer) { clearTimeout(tl.timer); tl.timer = null; }
+  const cur = tl.deck[tl.round];
+  if (!cur) { tl.phase = 'done'; broadcast(room.code); return; }
+  const base = Object.values(tl.timelines)[0] || tl.anchors;
+  const correctGap = base.filter(c => c.year < cur.year).length;
+  tl.correctGap = correctGap;
+  const results = {};
+  for (const id of Object.keys(tl.timelines)) {
+    const timeline = tl.timelines[id];
+    const gap = tl.submissions[id] === undefined ? null : tl.submissions[id];
+    const ok = gap === correctGap;
+    const points = ok ? 100 : 0;
+    if (ok) tl.scores[id] = (tl.scores[id] || 0) + 100;
+    results[id] = { ok, gap, correctGap, points };
+    // Karte wird bei allen an der richtigen Stelle eingefügt (auch bei falscher Schätzung)
+    timeline.splice(correctGap, 0, { id: cur.id, year: cur.year, title: cur.title || 'Torvideo', anchor: false, videoId: cur.videoId });
+  }
+  tl.results = results;
+  tl.phase = 'reveal';
+  tl.endsAt = null;
+  broadcast(room.code);
+}
+function tlNext(room) {
+  const tl = room.tl;
+  if (!tl || tl.phase !== 'reveal') return;
+  if (tl.timer) { clearTimeout(tl.timer); tl.timer = null; }
+  tl.round++;
+  tl.results = null; tl.submissions = {}; tl.endsAt = null; tl.correctGap = null;
+  if (tl.round >= tl.deck.length) { tl.phase = 'done'; broadcast(room.code); return; }
+  tl.phase = 'video';
+  broadcast(room.code);
+}
+
 // Karteileichen: offline >10 Min → aus Spiel entfernen (Sitz/Hand/Punkte aufräumen)
 setInterval(() => {
   for (const [code, room] of rooms) {
@@ -1291,6 +1482,7 @@ setInterval(() => {
       if (room.slf?.timer) clearTimeout(room.slf.timer);
       if (room.mr?.timer) clearTimeout(room.mr.timer);
       if (room.wv?.timer) clearTimeout(room.wv.timer);
+      if (room.tl?.timer) clearTimeout(room.tl.timer);
       rooms.delete(code); continue;
     }
     if (changed) broadcast(code);
