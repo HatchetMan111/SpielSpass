@@ -41,6 +41,20 @@ export function fmtCd(ts, now) {
   return '⏱ ' + (s >= 60 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : s + 's');
 }
 
+export function privateEventForState(state) {
+  if (!state || !state[state.game]) return null;
+  return {
+    fr: 'fr:hand',
+    bingo: 'bingo:card',
+    wolf: 'wolf:role',
+    gw: 'gw:key',
+    bluff: 'bluff:hand',
+    mr: 'mr:word',
+    wv: 'wv:card',
+    tl: 'tl:mine',
+  }[state.game] || null;
+}
+
 export function gamePhaseWaiting(state) {
   if (!state) return true;
   const g = state.game;

@@ -8,7 +8,7 @@
     "lint": "node --check server.js && node --check server/content.js",
     "build": "npm run build --prefix client",
     "build:views": "npm run build:views --prefix client",
-    "test": "npm run build:views && node test/render-smoke.js && node test/timeline.js && node test/e2e-render.js && node test/gameplay-full.js"
+    "test": "npm run build:views && node test/render-smoke.js && node test/regressions.js && node test/timeline.js && node test/e2e-render.js && node test/gameplay-full.js"
   },
   "engines": {
     "node": ">=18"

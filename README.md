@@ -165,7 +165,7 @@ content/             # demo-videos.json (10 geprüfte, einbettbare Torvideos als
 data/                # NICHT im Git: videos.json (im LXC unter /opt/partyplay/data)
 client/              # React 18 + Vite: index/tv/play/admin (Multi-Page), 13 Spiel-Ansichten je Seite
 dist/                # committed Build-Output – der Server liefert dist/ aus, kein Node-Build im CT nötig
-test/                # render-smoke (Fixtures), timeline (tl-Socket/API-E2E), e2e-render (echte Server-States ×React), gameplay-full (Vollspiele)
+test/                # render-smoke (Fixtures), regressions (Bug-Regressionen), timeline (tl-Socket/API-E2E), e2e-render (echte Server-States ×React), gameplay-full (Vollspiele)
 partyplay.service    # systemd-Unit
 install/partyplay.sh # Proxmox LXC Install-Script
 ```

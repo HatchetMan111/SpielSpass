@@ -44,7 +44,7 @@ app.use((req, res, next) => {
 });
 
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const io = new Server(server);
 
 // ---------- Quiz-Fragen (DE, offline) ----------
 const QUIZ = [
@@ -62,6 +62,19 @@ const QUIZ = [
 
 // ---------- Räume ----------
 const rooms = new Map(); // code -> room
+const GAME_KEYS = ['quiz', 'tl', 'chess', 'fr', 'slf', 'bingo', 'vier', 'wolf', 'gw', 'bluff', 'mr', 'wg', 'wv'];
+const GAME_IDS = new Set(GAME_KEYS);
+function setRoomGame(room, game) {
+  if (!GAME_IDS.has(game) || room.game === game) return false;
+  for (const key of GAME_KEYS) {
+    const state = room[key];
+    if (state && state.timer) clearTimeout(state.timer);
+    if (key === 'quiz' && state && state.revealTimer) clearTimeout(state.revealTimer);
+    room[key] = null;
+  }
+  room.game = game;
+  return true;
+}
 function newCode() {
   const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let c;
@@ -103,7 +116,14 @@ function pickAvatar(a) { a = String(a || '').trim().slice(0, 8); return a || '�
 function removePlayer(room, id) {
   const nm = nameOf(room, id) || 'Spieler';
   room.players.delete(id);
-  if (room.fr) { room.fr.order = room.fr.order.filter(x => x !== id); delete room.fr.hands[id]; if (room.fr.order.length) room.fr.turnIdx %= room.fr.order.length; }
+  if (room.fr) {
+    const removedIdx = room.fr.order.indexOf(id), oldTurnIdx = room.fr.turnIdx;
+    room.fr.order = room.fr.order.filter(x => x !== id); delete room.fr.hands[id];
+    if (room.fr.order.length) {
+      room.fr.turnIdx = removedIdx >= 0 && removedIdx < oldTurnIdx ? oldTurnIdx - 1 : oldTurnIdx;
+      room.fr.turnIdx %= room.fr.order.length;
+    } else room.fr.turnIdx = 0;
+  }
   if (room.slf) { delete room.slf.answers[id]; delete room.slf.valid[id]; }
   if (room.bingo) delete room.bingo.cards[id];
   if (room.chess) { if (room.chess.whiteId === id) room.chess.whiteId = null; if (room.chess.blackId === id) room.chess.blackId = null; }
@@ -128,10 +148,17 @@ function removePlayer(room, id) {
   }
   if (room.wg) {
     delete room.wg.sheets[id];
-    const wasTurn = room.wg.order[room.wg.turnIdx] === id;
+    const removedIdx = room.wg.order.indexOf(id), oldTurnIdx = room.wg.turnIdx;
+    const wasTurn = removedIdx >= 0 && removedIdx === oldTurnIdx;
     room.wg.order = room.wg.order.filter(x => x !== id);
     if (!room.wg.order.length) { room.wg.done = true; }
-    else { room.wg.turnIdx %= room.wg.order.length; if (wasTurn) wgNext(room); }
+    else if (wasTurn) {
+      room.wg.turnIdx = (removedIdx - 1 + room.wg.order.length) % room.wg.order.length;
+      wgNext(room);
+    } else {
+      room.wg.turnIdx = removedIdx >= 0 && removedIdx < oldTurnIdx ? oldTurnIdx - 1 : oldTurnIdx;
+      room.wg.turnIdx %= room.wg.order.length;
+    }
   }
   if (room.wv) {
     room.wv.teams.A = room.wv.teams.A.filter(x => x !== id);
@@ -382,7 +409,7 @@ function bingoWin(card, drawn) {
 // ---------- Vier in einer Reihe (7x6) ----------
 function vierEmpty() { return Array.from({ length: 6 }, () => Array(7).fill(null)); }
 function vierDrop(board, col, color) {
-  if (col < 0 || col > 6) return -1;
+  if (!Number.isInteger(col) || col < 0 || col > 6) return -1;
   for (let r = 5; r >= 0; r--) if (!board[r][col]) { board[r][col] = color; return r; }
   return -1;
 }
@@ -600,12 +627,13 @@ io.on('connection', (socket) => {
 
   socket.on('create-room', ({ name, game, pid, avatar } = {}, cb) => {
     try {
+      if (game !== undefined && (typeof game !== 'string' || !GAME_IDS.has(game))) return cb && cb({ ok: false, err: 'Unbekanntes Spiel' });
       const code = newCode();
       const room = { code, players: new Map(), game: game || 'quiz', quiz: null, chess: null, fr: null, hostId: socket.id };
       rooms.set(code, room);
       socket.join(code);
       socket.data.code = code;
-      room.players.set(socket.id, { id: socket.id, name: (name || 'TV').slice(0, 24), pid: String(pid || '').slice(0, 32) || null, avatar: pickAvatar(avatar), online: true });
+      room.players.set(socket.id, { id: socket.id, name: String(name || 'TV').slice(0, 24), pid: String(pid || '').slice(0, 32) || null, avatar: pickAvatar(avatar), online: true });
       ensureGame(room);
       broadcast(code);
       cb && cb({ ok: true, code });
@@ -634,7 +662,7 @@ io.on('connection', (socket) => {
       if (room.quiz && room.quiz.scores[socket.id] === undefined) room.quiz.scores[socket.id] = 0;
       if (room.tl) tlEnsurePlayer(room, socket.id);
       if (room.slf && room.slf.phase === 'write' && socket.id !== room.hostId && room.slf.answers[socket.id] === undefined) {
-        room.slf.answers[socket.id] = {}; room.slf.valid[socket.id] = {}; room.slf.scores[socket.id] = 0;
+        room.slf.answers[socket.id] = Object.create(null); room.slf.valid[socket.id] = Object.create(null); room.slf.scores[socket.id] = 0;
       }
       broadcast(code);
       cb && cb({ ok: true, code, state: roomState(room), relinked: !!oldId });
@@ -656,8 +684,8 @@ io.on('connection', (socket) => {
 
   socket.on('select-game', ({ game } = {}) => {
     const room = rooms.get(socket.data.code); if (!room) return;
-    if (game === room.game) return; // gleiche Wahl im Switcher = laufendes Spiel NICHT zurücksetzen
-    room.game = game; ensureGame(room, true); broadcast(room.code);
+    if (typeof game !== 'string' || !GAME_IDS.has(game) || game === room.game) return;
+    setRoomGame(room, game); ensureGame(room, true); broadcast(room.code);
   });
 
   // Quiz
@@ -665,7 +693,7 @@ io.on('connection', (socket) => {
     const room = rooms.get(socket.data.code); if (!room) return;
     if (room.quiz?.timer) clearTimeout(room.quiz.timer);
     if (room.quiz?.revealTimer) clearTimeout(room.quiz.revealTimer);
-    room.game = 'quiz';
+    setRoomGame(room, 'quiz');
     room.quiz = { qIndex: 0, scores: {}, answers: {}, phase: 'question', lastResult: null, timer: null, revealTimer: null };
     for (const id of room.players.keys()) room.quiz.scores[id] = 0;
     quizAsk(room);
@@ -728,7 +756,7 @@ io.on('connection', (socket) => {
   // Schach
   socket.on('chess:seat', ({ color } = {}) => {
     const room = rooms.get(socket.data.code); if (!room) return;
-    room.game = 'chess'; ensureGame(room);
+    setRoomGame(room, 'chess'); ensureGame(room);
     if (color === 'w') room.chess.whiteId = socket.id;
     if (color === 'b') room.chess.blackId = socket.id;
     broadcast(room.code);
@@ -757,9 +785,9 @@ io.on('connection', (socket) => {
   // Farbrausch
   socket.on('fr:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false });
-    room.game = 'fr';
     const order = [...room.players.keys()].filter(id => id !== room.hostId && (room.players.get(id) || {}).online !== false);
     if (!order.length) return cb && cb({ ok: false, err: 'Mind. 1 Mitspieler nötig (TV spielt nicht mit)' });
+    setRoomGame(room, 'fr');
     const deck = buildFrDeck();
     const hands = {};
     for (const id of order) { hands[id] = []; for (let i = 0; i < 7; i++) hands[id].push(deck.pop()); }
@@ -812,13 +840,15 @@ io.on('connection', (socket) => {
   // Stadt-Land-Fluss
   socket.on('slf:start', ({ cats } = {}) => {
     const room = rooms.get(socket.data.code); if (!room) return;
-    room.game = 'slf';
-    const list = (Array.isArray(cats) && cats.length ? cats : SLF_CATS_DEFAULT).map(s => String(s).slice(0, 16)).slice(0, 8);
+    setRoomGame(room, 'slf');
+    const configured = (Array.isArray(cats) ? cats : []).filter(s => typeof s === 'string').map(s => s.trim().slice(0, 16)).filter(Boolean);
+    const list = [...new Set(configured)].slice(0, 8);
+    const selected = list.length ? list : [...SLF_CATS_DEFAULT];
     const ids = [...room.players.keys()].filter(id => id !== room.hostId);
     const answers = {}, valid = {}, scores = {};
-    for (const id of ids) { answers[id] = {}; valid[id] = {}; scores[id] = (room.slf && room.slf.scores[id]) || 0; }
+    for (const id of ids) { answers[id] = Object.create(null); valid[id] = Object.create(null); scores[id] = (room.slf && room.slf.scores[id]) || 0; }
     const oldTimer = room.slf && room.slf.timer;
-    room.slf = { cats: list, letter: slfNewLetter(), round: (room.slf ? room.slf.round + 1 : 1), phase: 'write', answers, valid, scores, submitted: {}, timer: null, endsAt: Date.now() + 90000 };
+    room.slf = { cats: selected, letter: slfNewLetter(), round: (room.slf ? room.slf.round + 1 : 1), phase: 'write', answers, valid, scores, submitted: {}, timer: null, endsAt: Date.now() + 90000 };
     if (oldTimer) clearTimeout(oldTimer);
     room.slf.timer = setTimeout(() => { if (room.slf && room.slf.phase === 'write') { room.slf.phase = 'reveal'; broadcast(room.code); } }, 90000);
     broadcast(room.code);
@@ -843,7 +873,7 @@ io.on('connection', (socket) => {
   });
   socket.on('slf:toggle', ({ pid, cat } = {}) => {
     const room = rooms.get(socket.data.code); if (!room || !room.slf || room.slf.phase !== 'reveal') return;
-    if (!room.slf.valid[pid]) return;
+    if (typeof pid !== 'string' || typeof cat !== 'string' || !room.slf.cats.includes(cat) || !Object.hasOwn(room.slf.valid, pid)) return;
     room.slf.valid[pid][cat] = room.slf.valid[pid][cat] === false ? true : false;
     broadcast(room.code);
   });
@@ -857,7 +887,7 @@ io.on('connection', (socket) => {
   // Bingo
   socket.on('bingo:start', () => {
     const room = rooms.get(socket.data.code); if (!room) return;
-    room.game = 'bingo';
+    setRoomGame(room, 'bingo');
     const cards = {};
     for (const id of room.players.keys()) if (id !== room.hostId) cards[id] = bingoCard();
     room.bingo = { drawn: [], phase: 'play', cards, winner: null };
@@ -890,7 +920,7 @@ io.on('connection', (socket) => {
   // Vier in einer Reihe
   socket.on('vier:seat', ({ color } = {}) => {
     const room = rooms.get(socket.data.code); if (!room) return;
-    room.game = 'vier'; ensureGame(room);
+    setRoomGame(room, 'vier'); ensureGame(room);
     if (color === 'R') room.vier.rId = socket.id;
     if (color === 'Y') room.vier.yId = socket.id;
     broadcast(room.code);
@@ -900,7 +930,8 @@ io.on('connection', (socket) => {
     const color = room.vier.turn;
     const seat = color === 'R' ? room.vier.rId : room.vier.yId;
     if (socket.id !== seat) return cb && cb({ ok: false, err: 'Nicht am Zug (' + (color === 'R' ? 'Rot' : 'Gelb') + ')' });
-    const r = vierDrop(room.vier.board, parseInt(col, 10), color);
+    const column = typeof col === 'number' ? col : (typeof col === 'string' && /^[0-6]$/.test(col) ? Number(col) : NaN);
+    const r = vierDrop(room.vier.board, column, color);
     if (r < 0) return cb && cb({ ok: false, err: 'Spalte voll' });
     const w = vierWin(room.vier.board);
     if (w) room.vier.winner = w;
@@ -920,7 +951,7 @@ io.on('connection', (socket) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
     const ids = [...room.players.keys()].filter(id => id !== room.hostId && (room.players.get(id) || {}).online !== false);
     if (ids.length < 4) return cb && cb({ ok: false, err: 'Mind. 4 Mitspieler nötig (Dorf & Wölfe)' });
-    room.game = 'wolf';
+    setRoomGame(room, 'wolf');
     const roles = wolfMakeRoles(ids);
     const alive = {}; for (const id of ids) alive[id] = true;
     room.wolf = { phase: 'night', roles, alive, votes: {}, nightVotes: {}, log: ['🌙 Die Nacht bricht an. Wölfe und Seherin handeln auf dem Handy.'], winner: null };
@@ -934,9 +965,9 @@ io.on('connection', (socket) => {
   socket.on('wolf:action', ({ target } = {}, cb) => {
     const room = rooms.get(socket.data.code); if (!room || !room.wolf || room.wolf.phase !== 'night') return cb && cb({ ok: false });
     if (!room.wolf.alive[socket.id]) return cb && cb({ ok: false, err: 'Du bist ausgeschieden' });
+    if (typeof target !== 'string' || !Object.hasOwn(room.wolf.alive, target) || room.wolf.alive[target] !== true) return cb && cb({ ok: false, err: 'Ziel ist nicht im Spiel' });
     const role = room.wolf.roles[socket.id];
     if (role === 'W') {
-      if (!room.wolf.alive[target]) return cb && cb({ ok: false, err: 'Ziel ist nicht im Spiel' });
       room.wolf.nightVotes[socket.id] = target;
       cb && cb({ ok: true });
     } else if (role === 'S') {
@@ -962,7 +993,7 @@ io.on('connection', (socket) => {
   });
   socket.on('wolf:vote', ({ target } = {}, cb) => {
     const room = rooms.get(socket.data.code); if (!room || !room.wolf || room.wolf.phase !== 'day') return cb && cb({ ok: false });
-    if (!room.wolf.alive[socket.id] || !room.wolf.alive[target]) return cb && cb({ ok: false, err: 'Ungültige Stimme' });
+    if (!room.wolf.alive[socket.id] || typeof target !== 'string' || !Object.hasOwn(room.wolf.alive, target) || !room.wolf.alive[target]) return cb && cb({ ok: false, err: 'Ungültige Stimme' });
     room.wolf.votes[socket.id] = target;
     broadcast(room.code);
     cb && cb({ ok: true });
@@ -991,9 +1022,9 @@ io.on('connection', (socket) => {
   // Geheimworte
   socket.on('gw:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false });
-    room.game = 'gw';
     const n = [...room.players.keys()].filter(id => id !== room.hostId).length;
     if (n < 3) return cb && cb({ ok: false, err: 'Mind. 3 Mitspieler nötig (2 Chefs + Rater)' });
+    setRoomGame(room, 'gw');
     const g = gwNew();
     g.log.push('🕵️ Neue Runde – Rot beginnt (9 Wörter), Blau hat 8.');
     room.gw = g;
@@ -1058,12 +1089,12 @@ io.on('connection', (socket) => {
   // Bluff-Poker
   socket.on('bluff:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false });
-    room.game = 'bluff';
     room.bluffChips = room.bluffChips || {};
     const ids = [...room.players.keys()].filter(id => id !== room.hostId && (room.players.get(id) || {}).online !== false);
     for (const id of ids) if (room.bluffChips[id] === undefined) room.bluffChips[id] = 100;
     let order = ids.filter(id => (room.bluffChips[id] || 0) >= 10);
     if (order.length < 2) return cb && cb({ ok: false, err: 'Mind. 2 Spieler mit 10+ Chips nötig' });
+    setRoomGame(room, 'bluff');
     let dealer = room.bluffDealer;
     dealer = order.includes(dealer) ? order[(order.indexOf(dealer) + 1) % order.length] : order[0];
     room.bluffDealer = dealer;
@@ -1105,10 +1136,10 @@ io.on('connection', (socket) => {
   // Malen & Raten
   socket.on('mr:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false });
-    room.game = 'mr';
     room.mrScores = room.mrScores || {};
     const ids = [...room.players.keys()].filter(id => id !== room.hostId && (room.players.get(id) || {}).online !== false);
     if (ids.length < 2) return cb && cb({ ok: false, err: 'Mind. 2 Mitspieler nötig' });
+    setRoomGame(room, 'mr');
     let drawer = room.mrDrawer;
     drawer = ids.includes(drawer) ? ids[(ids.indexOf(drawer) + 1) % ids.length] : ids[0];
     room.mrDrawer = drawer;
@@ -1171,9 +1202,9 @@ io.on('connection', (socket) => {
   // Würfelglück
   socket.on('wg:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false });
-    room.game = 'wg';
     const order = [...room.players.keys()].filter(id => id !== room.hostId && (room.players.get(id) || {}).online !== false);
     if (order.length < 1) return cb && cb({ ok: false, err: 'Mind. 1 Mitspieler nötig' });
+    setRoomGame(room, 'wg');
     const sheets = {};
     for (const id of order) { sheets[id] = {}; for (const [c] of WG_CATS) sheets[id][c] = null; }
     room.wg = { order, sheets, turnIdx: 0, dice: [1, 1, 1, 1, 1], held: [false, false, false, false, false], rollsLeft: 3, done: false, winners: [] };
@@ -1227,9 +1258,9 @@ io.on('connection', (socket) => {
   // Wortverbot
   socket.on('wv:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false });
-    room.game = 'wv';
     const ids = [...room.players.keys()].filter(id => id !== room.hostId && (room.players.get(id) || {}).online !== false);
     if (ids.length < 4) return cb && cb({ ok: false, err: 'Mind. 4 Mitspieler nötig (2 gegen 2)' });
+    setRoomGame(room, 'wv');
     const teams = { A: [], B: [] };
     ids.forEach((id, i) => teams[i % 2 ? 'B' : 'A'].push(id));
     if (room.wv && room.wv.timer) clearTimeout(room.wv.timer);
@@ -1383,7 +1414,11 @@ function tlEnsurePlayer(room, id) {
   const tl = room.tl;
   if (!tl || !id || id === room.hostId) return;
   if (!tl.timelines[id]) {
-    tl.timelines[id] = tl.anchors.map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true })).sort((a, b) => a.year - b.year);
+    const revealed = tl.deck.slice(0, tl.round + (tl.phase === 'reveal' ? 1 : 0));
+    tl.timelines[id] = [
+      ...tl.anchors.map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true })),
+      ...revealed.map(v => ({ id: v.id, year: v.year, title: v.title || 'Torvideo', videoId: v.videoId, anchor: false })),
+    ].sort((a, b) => a.year - b.year);
   }
   if (tl.scores[id] === undefined) tl.scores[id] = 0;
 }
@@ -1397,7 +1432,7 @@ function tlStart(room) {
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
   if (room.tl && room.tl.timer) clearTimeout(room.tl.timer);
-  room.game = 'tl';
+  setRoomGame(room, 'tl');
   room.tl = {
     deck, anchors: data.anchors.map(a => ({ year: a.year, title: a.title })),
     round: 0, phase: 'video', timelines: {}, submissions: {}, results: null, scores: {},

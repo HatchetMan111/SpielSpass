@@ -29,7 +29,7 @@ export function QuizCtrl({ st, state, myId, emit }) {
     <Card>
       <h2>{st.current.q} <CountdownInline endsAt={st.endsAt} /></h2>
       {st.current.choices.map((t, i) => (
-        <Btn key={i} kind="alt" className="qchoice" onClick={() => emit('quiz:answer', { choice: i })}>
+        <Btn key={i} kind="alt" className="qchoice" disabled={answered} onClick={() => emit('quiz:answer', { choice: i })}>
           {i + 1}. {t}
         </Btn>
       ))}
@@ -46,8 +46,8 @@ function CountdownInline({ endsAt }) {
 }
 
 export function ChessCtrl({ st, state, myId, emit, toast }) {
-  if (!st) return <Card>Warte auf TV…</Card>;
   const [selSq, setSelSq] = useState(null);
+  if (!st) return <Card>Warte auf TV…</Card>;
   const myC = st.whiteId === myId ? 'w' : st.blackId === myId ? 'b' : null;
   const flip = myC === 'b';
   const last = st.lastMove || {};
@@ -127,6 +127,8 @@ export function FrCtrl({ st, state, emit, hand, toast }) {
 export function SlfCtrl({ st, state, myId, emit, toast }) {
   const [vals, setVals] = useState({});
   const [sent, setSent] = useState(false);
+  const round = st ? st.round : null;
+  useEffect(() => { setVals({}); setSent(false); }, [round]);
   if (!st || st.phase === 'lobby') return <Card>Warte auf Start… oder starte selbst unten.</Card>;
   if (st.phase === 'done') return <Card><h2>Runde vorbei!</h2>Punkte: {st.scores[myId] || 0}</Card>;
   if (st.phase === 'reveal') {
@@ -359,6 +361,9 @@ export function MrCtrl({ st, state, myId, emit, mword, toast }) {
     return [Math.round((e.clientX - r.left) / r.width * 500), Math.round((e.clientY - r.top) / r.height * 500)];
   };
   const setup = useCallback((cv) => {
+    cv.onpointerdown = null; cv.onpointermove = null; cv.onpointerup = null; cv.onpointercancel = null;
+    cv.style.touchAction = ''; cv.style.cursor = '';
+    drawing.current = false; curPts.current = [];
     if (!canDraw) return;
     cv.style.touchAction = 'none'; cv.style.cursor = 'crosshair';
     cv.onpointerdown = (e) => {
@@ -494,7 +499,6 @@ export function TlCtrl({ st, state, myId, emit, tl, toast }) {
   const [showPlayer, setShowPlayer] = useState(false);
   const [phoneEnded, setPhoneEnded] = useState(false);
   const roundKey = st ? st.round + ':' + st.phase : 'none';
-  useEffect(() => { if (st) emit('tl:mine'); }, [roundKey, st && st.videoId, emit]);
   useEffect(() => { setSel(null); setSentLocal(false); setShowPlayer(false); setPhoneEnded(false); }, [roundKey]);
 
   if (!st) {

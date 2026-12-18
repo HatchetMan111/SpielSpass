@@ -7,9 +7,10 @@ import { PlayView } from './play/PlayView.jsx';
 import { AvatarPicker } from './play/ctrls.jsx';
 import { Card, Btn, Toast } from './ui.jsx';
 import { unlockAudio, useSockEvent, buzz, fanfarePhone } from './hooks.js';
-import { GAME_NAME, turnInfo } from './lib.js';
+import { GAME_NAME, privateEventForState, turnInfo } from './lib.js';
 
 const qs = new URLSearchParams(location.search);
+const socket = io();
 
 function devicePid() {
   try {
@@ -20,7 +21,7 @@ function devicePid() {
 }
 
 function PlayApp() {
-  const sock = useRef(io());
+  const sock = useRef(socket);
   const [joined, setJoined] = useState(null); // Code oder null
   const [kicked, setKicked] = useState(false);
   const [connLost, setConnLost] = useState(false);
@@ -107,6 +108,11 @@ function PlayApp() {
   useSockEvent(sock.current, 'mword', w => setPriv(p => ({ ...p, mword: w })));
   useSockEvent(sock.current, 'vcard', c => setPriv(p => ({ ...p, vcard: c })));
   useSockEvent(sock.current, 'tl:you', d => setPriv(p => ({ ...p, tl: d })));
+
+  useEffect(() => {
+    const ev = privateEventForState(state);
+    if (joined && ev) sock.current.emit(ev);
+  }, [joined, state]);
 
   // "Du bist dran"-Ton/Vibration + Sieg-Fanfare (einmal pro Key)
   useEffect(() => {

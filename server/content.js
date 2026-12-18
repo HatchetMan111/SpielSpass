@@ -6,8 +6,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = process.env.PARTYPLAY_DATA || path.join(__dirname, 'data');
+const DEFAULT_DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.PARTYPLAY_DATA || DEFAULT_DATA_DIR;
 const FILE = path.join(DATA_DIR, 'videos.json');
+const LEGACY_FILE = path.join(__dirname, 'data', 'videos.json');
 const DEMO_FILE = path.join(__dirname, '..', 'content', 'demo-videos.json');
 const DEFAULT_ANCHORS = [
   { year: 1963, title: '1. Bundesliga gegründet' },
@@ -16,6 +18,13 @@ const DEFAULT_ANCHORS = [
 const MAX_VIDEOS = 300;
 
 function bad(msg) { const e = new Error(msg); e.userError = true; return e; }
+
+function parseYear(value) {
+  const raw = String(value === undefined || value === null ? '' : value).trim();
+  if (!/^\d{4}$/.test(raw)) return null;
+  const year = Number(raw);
+  return year >= 1800 && year <= 2100 ? year : null;
+}
 
 function parseYouTubeId(input) {
   let s = String(input || '').trim();
@@ -43,22 +52,28 @@ function parseYouTubeId(input) {
 
 function parseTime(v, label) {
   if (v === undefined || v === null || v === '') return 0;
+  let seconds;
   if (typeof v === 'number') {
     if (!Number.isFinite(v) || v < 0) throw bad(label + ' ist ungültig.');
-    return Math.floor(v);
+    seconds = Math.floor(v);
+  } else {
+    const s = String(v).trim();
+    if (/^\d+$/.test(s)) seconds = Number(s);
+    else {
+      const parts = s.split(':').map(x => x.trim());
+      if (parts.length === 2 && parts.every(x => /^\d{1,2}$/.test(x))) {
+        const minutes = Number(parts[0]), sec = Number(parts[1]);
+        if (sec > 59) throw bad(label + ' bitte als mm:ss angeben (z.B. 01:30).');
+        seconds = minutes * 60 + sec;
+      } else if (parts.length === 3 && parts.every(x => /^\d{1,3}$/.test(x))) {
+        const hours = Number(parts[0]), minutes = Number(parts[1]), sec = Number(parts[2]);
+        if (minutes > 59 || sec > 59) throw bad(label + ' bitte als hh:mm:ss angeben (z.B. 01:02:03).');
+        seconds = hours * 3600 + minutes * 60 + sec;
+      } else throw bad(label + ' bitte als mm:ss oder Sekunden angeben (z.B. 01:30).');
+    }
   }
-  const s = String(v).trim();
-  if (/^\d+$/.test(s)) return parseInt(s, 10);
-  const parts = s.split(':').map(x => x.trim());
-  if (parts.length === 2 && /^\d{1,2}$/.test(parts[0]) && /^\d{1,2}$/.test(parts[1])) {
-    const sec = parseInt(parts[1], 10);
-    if (sec > 59) throw bad(label + ' bitte als mm:ss angeben (z.B. 01:30).');
-    return parseInt(parts[0], 10) * 60 + sec;
-  }
-  if (parts.length === 3 && parts.every(x => /^\d{1,3}$/.test(x))) {
-    return parseInt(parts[0], 10) * 3600 + parseInt(parts[1], 10) * 60 + parseInt(parts[2], 10);
-  }
-  throw bad(label + ' bitte als mm:ss oder Sekunden angeben (z.B. 01:30).');
+  if (!Number.isSafeInteger(seconds) || seconds < 0) throw bad(label + ' ist ungültig.');
+  return seconds;
 }
 
 function normAnchors(raw) {
@@ -66,9 +81,9 @@ function normAnchors(raw) {
   const out = [];
   for (const a of raw) {
     if (!a || typeof a !== 'object') return null;
-    const year = parseInt(a.year, 10);
+    const year = parseYear(a.year);
     const title = String(a.title || '').trim().slice(0, 80);
-    if (!Number.isInteger(year) || year < 1800 || year > 2100 || !title) return null;
+    if (year === null || !title) return null;
     out.push({ year, title });
   }
   if (out.length < 1 || out.length > 4) return null;
@@ -81,8 +96,8 @@ function normVideo(v) {
   if (!v || typeof v !== 'object') return null;
   const videoId = parseYouTubeId(v.url || v.videoId || v.id);
   if (!videoId) return null;
-  const year = parseInt(v.year, 10);
-  if (!Number.isInteger(year) || year < 1800 || year > 2100) return null;
+  const year = parseYear(v.year);
+  if (year === null) return null;
   let start = Number.isFinite(v.start) ? Math.max(0, Math.floor(v.start)) : 0;
   let end = Number.isFinite(v.end) ? Math.max(0, Math.floor(v.end)) : 0;
   if (end && end <= start) end = 0;
@@ -132,9 +147,10 @@ function load() {
   try {
     ensureDir();
     if (!fs.existsSync(FILE)) {
-      const seed = readDemo();
-      save(seed);
-      return seed;
+      const seed = DATA_DIR === DEFAULT_DATA_DIR && fs.existsSync(LEGACY_FILE)
+        ? JSON.parse(fs.readFileSync(LEGACY_FILE, 'utf8'))
+        : readDemo();
+      return save(seed);
     }
     const raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));
     return normalizeData(raw);
@@ -154,17 +170,18 @@ function save(data) {
 }
 
 async function fetchOEmbedTitle(videoId) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 3500);
   try {
     const url = 'https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId) + '&format=json';
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 3500);
     const res = await fetch(url, { signal: ctrl.signal });
-    clearTimeout(t);
     if (!res.ok) return null;
     const j = await res.json();
     return String((j && j.title) || '').trim().slice(0, 140) || null;
   } catch (e) {
     return null;
+  } finally {
+    clearTimeout(t);
   }
 }
 
@@ -210,8 +227,10 @@ async function updateVideo(id, patch) {
   const merged = { ...old, ...patch, id: old.id };
   if (patch && patch.url) merged.videoId = patch.url;
   const v = checkVideoFields(merged, data, old.id);
+  const videoChanged = v.videoId !== old.videoId;
   v.id = v.videoId; // falls die YouTube-ID geändert wurde
-  if (!v.title && !(old.title)) {
+  if (videoChanged && patch.title === undefined) v.title = '';
+  if (!v.title && (videoChanged || !old.title)) {
     const t = await fetchOEmbedTitle(v.videoId);
     if (t) v.title = t;
   }
