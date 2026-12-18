@@ -5,7 +5,7 @@ import { useNow } from '../hooks.js';
 import { Card, Btn, PCard, PicCanvas } from '../ui.jsx';
 import { YtPlayer } from '../yt.jsx';
 
-// ---------- Handy-Controller: 12 Spiele ----------
+// ---------- Handy-Controller: 13 Spiele ----------
 // Alle Komponenten sind rein (props: st=Spiel-Substate, state, myId, emit, priv=private Socket-Daten)
 // Eingaben leben in lokalem State → Broadcasts löschen nichts mehr beim Tippen.
 
@@ -478,7 +478,7 @@ export function WvCtrl({ st, myId, emit, vcard, toast }) {
   );
 }
 
-// ---------- Video-Zeitleiste (YouTube-Tore) ----------
+// ---------- TorQuiz (YouTube-Tore) ----------
 function gapText(timeline, gap) {
   const before = gap > 0 ? timeline[gap - 1] : null;
   const after = gap < timeline.length ? timeline[gap] : null;
@@ -498,7 +498,7 @@ export function TlCtrl({ st, state, myId, emit, tl, toast }) {
   useEffect(() => { setSel(null); setSentLocal(false); setShowPlayer(false); setPhoneEnded(false); }, [roundKey]);
 
   if (!st) {
-    return <Card>Video-Zeitleiste bereit – „Spiel starten“ unten antippen. Videos &amp; Anker unter <a href="/admin">/admin</a> pflegen.</Card>;
+    return <Card>TorQuiz bereit – „Spiel starten“ unten antippen. Videos &amp; Anker unter <a href="/admin">/admin</a> pflegen.</Card>;
   }
   const mine = tl && tl.round === st.round ? tl : null;
   const timeline = (mine && mine.timeline) || (st.anchors || []).map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true }));

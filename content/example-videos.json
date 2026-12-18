@@ -1,0 +1,44 @@
+{
+  "examples": [
+    {
+      "url": "https://www.youtube.com/watch?v=nOcDftgR5UQ",
+      "title": "Apollo 11: Landung auf dem Mond",
+      "year": 1969,
+      "start": 0,
+      "end": 0,
+      "note": "NASA (gemeinfrei)"
+    },
+    {
+      "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+      "title": "Me at the zoo – das erste YouTube-Video",
+      "year": 2005,
+      "start": 0,
+      "end": 0,
+      "note": "jawed / YouTube"
+    },
+    {
+      "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+      "title": "Big Buck Bunny (Blender Open Movie, Ausschnitt)",
+      "year": 2008,
+      "start": 0,
+      "end": 80,
+      "note": "Blender Foundation, CC BY"
+    },
+    {
+      "url": "https://www.youtube.com/watch?v=WwHux5QZfC8",
+      "title": "Tears of Steel – Teaser (Blender Open Movie)",
+      "year": 2012,
+      "start": 0,
+      "end": 0,
+      "note": "Blender Foundation, CC BY"
+    },
+    {
+      "url": "https://www.youtube.com/watch?v=GUqsH5y1j1M",
+      "title": "NASA: Perseverance landet auf dem Mars",
+      "year": 2021,
+      "start": 0,
+      "end": 0,
+      "note": "NASA (gemeinfrei)"
+    }
+  ]
+}

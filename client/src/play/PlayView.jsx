@@ -82,7 +82,14 @@ function GameButtons({ state, emit, toast }) {
     : <Btn key={ev} kind="alt" onClick={() => emit(ev)}>{label}</Btn>;
   switch (state.game) {
     case 'quiz': return <>{B('quiz:start', '▶ Quiz starten', 1)}{B('quiz:next', 'Weiter →')}</>;
-    case 'tl': return <>{B('tl:start', '▶ Spiel starten', 1)}{B('tl:skipVideo', '⏭ Video überspringen')}{B('tl:next', 'Weiter →')}</>;
+    case 'tl': {
+      const phase = state.tl && state.tl.phase;
+      if (!phase || phase === 'done') return <>{B('tl:start', '▶ Spiel starten', 1)}</>;
+      if (phase === 'video') return <>{B('tl:skipVideo', '⏭ Video überspringen')}</>;
+      if (phase === 'placing') return <>{B('tl:revealNow', '👁 Auflösung zeigen')}</>;
+      if (phase === 'reveal') return <>{B('tl:next', 'Weiter →')}</>;
+      return null;
+    }
     case 'chess': return <>{B('chess:reset', '🔄 Neues Spiel')}</>;
     case 'fr': return <>{B('fr:start', '🃏 Karten geben', 1)}{B('fr:skip', '⏭ Zug überspringen')}</>;
     case 'slf': return <>{B('slf:start', '▶ Runde starten', 1)}{B('slf:stop', '⏹ Stopp!')}{B('slf:score', 'Auswerten →')}</>;

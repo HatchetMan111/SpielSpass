@@ -292,7 +292,7 @@ table.sheet td:first-child, table.sheet th:first-child { text-align: left; color
 /* ---------- Wörterbuch-Reste ---------- */
 .wrole { font-size: 17px; margin: 6px 0; }
 
-/* ---------- Video-Zeitleiste (YouTube-Tore) ---------- */
+/* ---------- TorQuiz (YouTube-Tore) ---------- */
 .yt-wrap { margin: 10px 0; }
 .yt-frame {
   position: relative; width: 100%; aspect-ratio: 16 / 9;
@@ -334,7 +334,7 @@ table.sheet td:first-child, table.sheet th:first-child { text-align: left; color
 .tl-gap:disabled { opacity: .55; cursor: default; }
 .tl-wait { text-align: center; font-weight: 800; color: var(--ok); margin: 10px 0; }
 
-/* ---------- Admin (Video-Zeitleiste) ---------- */
+/* ---------- Admin (TorQuiz) ---------- */
 .wrap.admin { max-width: 1000px; }
 .adm-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .adm-head .btn { margin: 0; }
@@ -366,5 +366,14 @@ table.sheet td:first-child, table.sheet th:first-child { text-align: left; color
 .adm-err { color: #fca5a5; font-weight: 700; min-height: 20px; margin: 4px 0; }
 .adm-anchor { display: grid; grid-template-columns: 90px 1fr auto; gap: 8px; align-items: center; margin: 6px 0; }
 .adm-anchor .btn { margin: 0; }
+.adm-ex {
+  display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+  background: rgba(9, 14, 30, .45); border: 1px solid var(--line-soft); border-radius: 12px;
+  padding: 10px 12px; margin: 8px 0;
+}
+.adm-ex .adm-vmeta a { word-break: break-all; }
+.adm-ex-state { font-size: 14px; font-weight: 800; white-space: nowrap; }
+.adm-ex-state.ok { color: var(--ok); }
+.adm-ex-state.bad { color: var(--bad); }
 
 @media (min-width: 800px) { h1 { font-size: 38px; } }

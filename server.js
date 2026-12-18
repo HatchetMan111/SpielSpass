@@ -21,7 +21,7 @@ app.get('/play', (req, res) => res.sendFile(path.join(DIST, 'play.html')));
 app.get('/admin', (req, res) => res.sendFile(path.join(DIST, 'admin.html')));
 app.get('/api/rooms', (req, res) => res.json({ rooms: [...rooms.keys()] }));
 
-// Video-Zeitleiste: Inhalte (YouTube-Links) lesen/schreiben – LAN-lokal, kein Login wie im Rest der App
+// TorQuiz: Inhalte (YouTube-Links + Anker) lesen/schreiben – LAN-lokal, kein Login wie im Rest der App
 const wrapApi = (fn) => async (req, res) => {
   try {
     const out = await fn(req);
@@ -32,7 +32,7 @@ const wrapApi = (fn) => async (req, res) => {
     res.status(500).json({ ok: false, err: 'Serverfehler' });
   }
 };
-app.get('/api/videos', wrapApi(async () => content.load()));
+app.get('/api/videos', wrapApi(async () => ({ ...content.load(), examples: content.loadExamples() })));
 app.post('/api/videos', wrapApi(async req => content.addVideo(req.body || {})));
 app.put('/api/videos/:id', wrapApi(async req => content.updateVideo(req.params.id, req.body || {})));
 app.delete('/api/videos/:id', wrapApi(async req => content.deleteVideo(req.params.id)));
@@ -683,7 +683,7 @@ io.on('connection', (socket) => {
     quizNext(room);
   });
 
-  // Video-Zeitleiste (YouTube-Tore): Video → Einordnen → Auflösung
+  // TorQuiz (YouTube-Tore): Video → Einordnen → Auflösung
   socket.on('tl:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
     try { tlStart(room); cb && cb({ ok: true }); }
@@ -711,6 +711,10 @@ io.on('connection', (socket) => {
   socket.on('tl:next', () => {
     const room = rooms.get(socket.data.code); if (!room || !room.tl) return;
     tlNext(room);
+  });
+  socket.on('tl:revealNow', () => {
+    const room = rooms.get(socket.data.code); if (!room || !room.tl) return;
+    tlReveal(room);
   });
   socket.on('tl:mine', () => {
     const room = rooms.get(socket.data.code); const tl = room && room.tl;
@@ -1351,7 +1355,7 @@ function quizReveal(room) {
   room.quiz.revealTimer = setTimeout(() => quizNext(room), 6000);
 }
 
-// ---------- Video-Zeitleiste (YouTube-Tore, Vorbild GOALSTAR) ----------
+// ---------- TorQuiz (YouTube-Tore, Vorbild GOALSTAR) ----------
 // Jede:r Spieler:in hat eine eigene Zeitlinie (Anker + richtig einsortierte Karten).
 // Phasen: video (TV spielt das Video) → placing (Handy ordnet ein) → reveal → done.
 // Jahr/Titel des laufenden Videos verlassen den Server erst bei reveal.
@@ -1383,7 +1387,12 @@ function tlEnsurePlayer(room, id) {
   const tl = room.tl;
   if (!tl || !id || id === room.hostId) return;
   if (!tl.timelines[id]) {
-    tl.timelines[id] = tl.anchors.map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true })).sort((a, b) => a.year - b.year);
+    // Spät-Einsteiger bekommen dieselbe Zeitlinie wie alle anderen (Anker + bereits
+    // aufgelöste Karten) – so bleibt die korrekte Lücke pro Spieler gleich und
+    // niemand startet mitten im Spiel mit einer kürzeren Timeline.
+    const first = Object.values(tl.timelines)[0];
+    if (first) tl.timelines[id] = first.map(c => ({ ...c }));
+    else tl.timelines[id] = tl.anchors.map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true })).sort((a, b) => a.year - b.year);
   }
   if (tl.scores[id] === undefined) tl.scores[id] = 0;
 }
@@ -1436,12 +1445,13 @@ function tlReveal(room) {
   if (tl.timer) { clearTimeout(tl.timer); tl.timer = null; }
   const cur = tl.deck[tl.round];
   if (!cur) { tl.phase = 'done'; broadcast(room.code); return; }
-  const base = Object.values(tl.timelines)[0] || tl.anchors;
-  const correctGap = base.filter(c => c.year < cur.year).length;
-  tl.correctGap = correctGap;
   const results = {};
+  let firstCorrectGap = null;
   for (const id of Object.keys(tl.timelines)) {
     const timeline = tl.timelines[id];
+    // Korrekte Lücke pro eigener Timeline berechnen (Spät-Einsteiger/Altstände sicher)
+    const correctGap = timeline.filter(c => c.year < cur.year).length;
+    if (firstCorrectGap === null) firstCorrectGap = correctGap;
     const gap = tl.submissions[id] === undefined ? null : tl.submissions[id];
     const ok = gap === correctGap;
     const points = ok ? 100 : 0;
@@ -1450,6 +1460,7 @@ function tlReveal(room) {
     // Karte wird bei allen an der richtigen Stelle eingefügt (auch bei falscher Schätzung)
     timeline.splice(correctGap, 0, { id: cur.id, year: cur.year, title: cur.title || 'Torvideo', anchor: false, videoId: cur.videoId });
   }
+  tl.correctGap = firstCorrectGap === null ? tl.anchors.filter(c => c.year < cur.year).length : firstCorrectGap;
   tl.results = results;
   tl.phase = 'reveal';
   tl.endsAt = null;

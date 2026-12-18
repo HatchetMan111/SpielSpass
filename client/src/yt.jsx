@@ -46,6 +46,7 @@ export function YtPlayer({ videoId, start = 0, end = 0, preview = false, onEnded
   const holderRef = useRef(null);
   const playerRef = useRef(null);
   const endedRef = useRef(false);
+  const playTimerRef = useRef(null);
   const cbRef = useRef({ onEnded, onError, onPlaying });
   cbRef.current = { onEnded, onError, onPlaying };
   const [started, setStarted] = useState(false);
@@ -88,6 +89,7 @@ export function YtPlayer({ videoId, start = 0, end = 0, preview = false, onEnded
             const YTS = window.YT && window.YT.PlayerState;
             if (!YTS) return;
             if (e.data === YTS.PLAYING) {
+              clearTimeout(playTimerRef.current);
               setStatus('playing'); setStarted(true);
               if (cbRef.current.onPlaying) cbRef.current.onPlaying();
             } else if (e.data === YTS.ENDED) {
@@ -99,6 +101,7 @@ export function YtPlayer({ videoId, start = 0, end = 0, preview = false, onEnded
           },
           onError: (e) => {
             if (cancelled) return;
+            clearTimeout(playTimerRef.current);
             const code = e && e.data;
             setStatus('error');
             setErr(ERR_TEXT[code] || ('YouTube-Fehler ' + (code || '?')));
@@ -114,6 +117,7 @@ export function YtPlayer({ videoId, start = 0, end = 0, preview = false, onEnded
     });
     return () => {
       cancelled = true;
+      clearTimeout(playTimerRef.current);
       try { if (playerRef.current && playerRef.current.destroy) playerRef.current.destroy(); } catch (e) {}
       playerRef.current = null;
     };
@@ -124,6 +128,9 @@ export function YtPlayer({ videoId, start = 0, end = 0, preview = false, onEnded
   const play = () => {
     setStatus('loading');
     try { if (playerRef.current && playerRef.current.playVideo) playerRef.current.playVideo(); } catch (e) {}
+    // Falls der Start nicht greift (Autoplay-Sperre/API noch nicht bereit), wieder den Button zeigen
+    clearTimeout(playTimerRef.current);
+    playTimerRef.current = setTimeout(() => setStatus(s => s === 'loading' ? 'ready' : s), 5000);
   };
 
   return (
@@ -134,8 +141,14 @@ export function YtPlayer({ videoId, start = 0, end = 0, preview = false, onEnded
         {!preview && started && status === 'playing' && <div className="yt-block" aria-hidden="true" />}
         {!preview && !started && status !== 'error' && (
           <div className="yt-cover">
-            <button type="button" className="btn yt-playbtn" onClick={play}>▶ {label}</button>
-            <div className="yt-hint">Wird groß auf dem TV abgespielt · Ton an</div>
+            {status === 'loading'
+              ? <div className="yt-hint">⏳ Video startet …</div>
+              : (
+                <>
+                  <button type="button" className="btn yt-playbtn" onClick={play}>▶ {label}</button>
+                  <div className="yt-hint">Wird groß auf dem TV abgespielt · Ton an</div>
+                </>
+              )}
           </div>
         )}
         {!preview && status === 'ended' && (

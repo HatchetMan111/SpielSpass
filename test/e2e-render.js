@@ -156,7 +156,7 @@ async function main() {
   const expl = [tv, ...phones].find(x => x.id === wvState.wv.explainerId);
   await emitP(expl, 'wv:next', { mode: 'right' }); await sleep(300);
   tv.emit('wv:endturn'); await sleep(300);
-  // --- Video-Zeitleiste (YouTube-Tore) ---
+  // --- TorQuiz (YouTube-Videos) ---
   tv.emit('select-game', { game: 'tl' }); await sleep(250);
   await emitP(tv, 'tl:start'); await sleep(300);
   phones.forEach(p => p.emit('tl:mine')); await sleep(200);
@@ -169,8 +169,8 @@ async function main() {
   phones.forEach(p => p.emit('tl:place', { gap: 0 })); await sleep(350);
   tv.emit('tl:next'); await sleep(250);
   { const st = states[states.length - 1];
-    if (st.tl && st.tl.phase === 'done' && Object.keys(st.tl.scores).length === 4) console.log('PASS Video-Zeitleiste bis done gespielt');
-    else { console.log('BUG: Video-Zeitleiste nicht bis done, phase=' + (st.tl && st.tl.phase)); process.exitCode = 1; } }
+    if (st.tl && st.tl.phase === 'done' && Object.keys(st.tl.scores).length === 4) console.log('PASS TorQuiz bis done gespielt');
+    else { console.log('BUG: TorQuiz nicht bis done, phase=' + (st.tl && st.tl.phase)); process.exitCode = 1; } }
   // --- Kick + Offline-Zustände ---
   { const st = states[states.length - 1];
     const me = st.bluff.players.find(p => p.id === phones[2].id);

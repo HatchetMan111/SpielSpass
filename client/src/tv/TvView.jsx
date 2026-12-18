@@ -11,6 +11,12 @@ export function TvView({ state, emit, code, url, now, toast }) {
   if (!state) return <div className="wrap"><div className="card center">Verbinde…</div></div>;
   const phones = state.players.filter(p => p.id !== state.hostId);
   const online = phones.filter(p => p.online !== false).length;
+  // Punktestand nur für das gerade aktive Spiel anzeigen (alte Spiel-Substates bleiben im Raum)
+  const scoreMap = ({
+    quiz: state.quiz && state.quiz.scores,
+    slf: state.slf && state.slf.scores,
+    tl: state.tl && state.tl.scores,
+  })[state.game] || null;
 
   return (
     <div className="wrap tv">
@@ -68,10 +74,7 @@ export function TvView({ state, emit, code, url, now, toast }) {
       <Card>
         <h2>Punkte / Spieler</h2>
         {state.players.map(p => {
-          let sc = '';
-          if (state.quiz) sc = ' – ' + (state.quiz.scores[p.id] || 0) + ' P';
-          if (state.slf) sc = ' – ' + (state.slf.scores[p.id] || 0) + ' P';
-          if (state.tl) sc = ' – ' + (state.tl.scores[p.id] || 0) + ' P';
+          const sc = scoreMap ? ' – ' + (scoreMap[p.id] || 0) + ' P' : '';
           return (
             <div key={p.id} className="player-line">
               <span className={p.online === false ? 'off' : 'on'}>●</span> {p.name}
@@ -111,7 +114,14 @@ function GameControls({ state, emit, toast }) {
     : <Btn key={ev} kind="alt" onClick={() => emit(ev)}>{label}</Btn>;
   switch (state.game) {
     case 'quiz': return <>{B('quiz:start', 'Quiz starten', 1)}{B('quiz:next', 'Weiter →')}</>;
-    case 'tl': return <>{B('tl:start', 'Spiel starten', 1)}{B('tl:skipVideo', '⏭ Video überspringen')}{B('tl:next', 'Weiter →')}</>;
+    case 'tl': {
+      const phase = state.tl && state.tl.phase;
+      if (!phase || phase === 'done') return <>{B('tl:start', 'Spiel starten', 1)}</>;
+      if (phase === 'video') return <>{B('tl:skipVideo', '⏭ Video überspringen')}</>;
+      if (phase === 'placing') return <>{B('tl:revealNow', 'Auflösung zeigen →')}</>;
+      if (phase === 'reveal') return <>{B('tl:next', 'Weiter →')}</>;
+      return null;
+    }
     case 'chess': return <>{B('chess:reset', 'Neues Spiel')}</>;
     case 'fr': return <>{B('fr:start', 'Karten geben', 1)}{B('fr:skip', '⏭ Zug überspringen (bei Offline)')}</>;
     case 'slf': return <>{B('slf:start', 'Runde starten (Zufallsbuchstabe)', 1)}{B('slf:stop', 'Stopp! (Einsammeln)')}<CountdownHint state={state} />{B('slf:score', 'Auswerten →')}</>;

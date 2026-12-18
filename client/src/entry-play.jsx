@@ -108,6 +108,17 @@ function PlayApp() {
   useSockEvent(sock.current, 'vcard', c => setPriv(p => ({ ...p, vcard: c })));
   useSockEvent(sock.current, 'tl:you', d => setPriv(p => ({ ...p, tl: d })));
 
+  // Private Spieldaten (Hände, Rollen, Karten …) nachladen – der Server pusht sie nur auf Anfrage.
+  // Ohne diesen Effekt blieben Wolf-Rollen, Geheimworte-Schlüssel, Bluff-Hände usw. leer.
+  useEffect(() => {
+    if (!state || !joinedRef.current) return;
+    const ev = ({
+      fr: 'fr:hand', bingo: 'bingo:card', wolf: 'wolf:role', gw: 'gw:key',
+      bluff: 'bluff:hand', mr: 'mr:word', wv: 'wv:card',
+    })[state.game];
+    if (ev) sock.current.emit(ev);
+  }, [state]);
+
   // "Du bist dran"-Ton/Vibration + Sieg-Fanfare (einmal pro Key)
   useEffect(() => {
     if (!state || !joinedRef.current) return;

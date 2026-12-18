@@ -1,5 +1,5 @@
 'use strict';
-/* Video-Zeitleiste – Inhaltsverwaltung (YouTube-Links + Jahr + Ankerkarten).
+/* TorQuiz – Inhaltsverwaltung (YouTube-Links + Jahr + Ankerkarten).
    Daten liegen als JSON außerhalb des Repos (PARTYPLAY_DATA, Default ./data),
    beim ersten Start wird content/demo-videos.json kopiert. Kein Download,
    Videos werden nur per offiziellem YouTube-Embed abgespielt. */
@@ -9,6 +9,7 @@ const path = require('path');
 const DATA_DIR = process.env.PARTYPLAY_DATA || path.join(__dirname, 'data');
 const FILE = path.join(DATA_DIR, 'videos.json');
 const DEMO_FILE = path.join(__dirname, '..', 'content', 'demo-videos.json');
+const EXAMPLE_FILE = path.join(__dirname, '..', 'content', 'example-videos.json');
 const DEFAULT_ANCHORS = [
   { year: 1963, title: '1. Bundesliga gegründet' },
   { year: 1990, title: 'WM-Sieg Deutschland' },
@@ -154,17 +155,18 @@ function save(data) {
 }
 
 async function fetchOEmbedTitle(videoId) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 3500);
   try {
     const url = 'https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId) + '&format=json';
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 3500);
     const res = await fetch(url, { signal: ctrl.signal });
-    clearTimeout(t);
     if (!res.ok) return null;
     const j = await res.json();
     return String((j && j.title) || '').trim().slice(0, 140) || null;
   } catch (e) {
     return null;
+  } finally {
+    clearTimeout(t);
   }
 }
 
@@ -192,28 +194,37 @@ function checkVideoFields(input, data, editingId) {
 }
 
 async function addVideo(input) {
-  const data = load();
+  let data = load();
   if (data.videos.length >= MAX_VIDEOS) throw bad('Maximal ' + MAX_VIDEOS + ' Videos.');
-  const v = checkVideoFields(input || {}, data, null);
+  let v = checkVideoFields(input || {}, data, null);
   if (!v.title) {
     const t = await fetchOEmbedTitle(v.videoId);
     if (t) v.title = t;
+    // Während des oEmbed-Abrufs könnte parallel gespeichert worden sein → frisch laden/prüfen
+    data = load();
+    if (data.videos.length >= MAX_VIDEOS) throw bad('Maximal ' + MAX_VIDEOS + ' Videos.');
+    v = checkVideoFields({ ...v, title: v.title }, data, null);
   }
   data.videos.push(v);
   return { video: v, data: save(data) };
 }
 
 async function updateVideo(id, patch) {
-  const data = load();
-  const old = data.videos.find(v => v.id === id);
+  let data = load();
+  let old = data.videos.find(v => v.id === id);
   if (!old) throw bad('Video nicht gefunden.');
   const merged = { ...old, ...patch, id: old.id };
   if (patch && patch.url) merged.videoId = patch.url;
-  const v = checkVideoFields(merged, data, old.id);
+  let v = checkVideoFields(merged, data, old.id);
   v.id = v.videoId; // falls die YouTube-ID geändert wurde
-  if (!v.title && !(old.title)) {
+  if (!v.title) {
     const t = await fetchOEmbedTitle(v.videoId);
     if (t) v.title = t;
+    data = load();
+    old = data.videos.find(x => x.id === id);
+    if (!old) throw bad('Video nicht gefunden.');
+    v = checkVideoFields({ ...merged, videoId: v.videoId, title: v.title, year: v.year, start: v.start, end: v.end, active: v.active }, data, old.id);
+    v.id = v.videoId;
   }
   data.videos = data.videos.filter(x => x.id !== old.id);
   data.videos.push(v);
@@ -239,7 +250,33 @@ function setAnchors(anchors) {
   return { data: save(data) };
 }
 
+// 5 freie Beispiel-Clips (content/example-videos.json) für die Admin-Seite
+function loadExamples() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(EXAMPLE_FILE, 'utf8'));
+    const out = [];
+    for (const ex of (raw && Array.isArray(raw.examples) ? raw.examples : [])) {
+      const videoId = parseYouTubeId(ex.url || ex.videoId);
+      const year = parseInt(ex.year, 10);
+      if (!videoId || !Number.isInteger(year) || year < 1800 || year > 2100) continue;
+      const start = Number.isFinite(ex.start) ? Math.max(0, Math.floor(ex.start)) : 0;
+      let end = Number.isFinite(ex.end) ? Math.max(0, Math.floor(ex.end)) : 0;
+      if (end && end <= start) end = 0;
+      out.push({
+        url: 'https://www.youtube.com/watch?v=' + videoId,
+        videoId,
+        title: String(ex.title || '').trim().slice(0, 140),
+        year, start, end,
+        note: String(ex.note || '').trim().slice(0, 80),
+      });
+    }
+    return out;
+  } catch (e) {
+    return [];
+  }
+}
+
 module.exports = {
-  DATA_DIR, FILE, parseYouTubeId, parseTime, load, save,
+  DATA_DIR, FILE, parseYouTubeId, parseTime, load, save, loadExamples,
   addVideo, updateVideo, deleteVideo, setAnchors, fetchOEmbedTitle,
 };

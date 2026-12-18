@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Card, Btn, Toast } from '../ui.jsx';
 import { YtPlayer } from '../yt.jsx';
 
-// Admin-Seite der Video-Zeitleiste: YouTube-Links + Jahr + Ankerkarten pflegen.
+// Admin-Seite für TorQuiz: YouTube-Links + Jahr + Ankerkarten pflegen.
 // Läuft im LAN ohne Login (wie der Rest von PartyPlay).
 
 async function api(method, url, body) {
@@ -20,6 +20,12 @@ async function api(method, url, body) {
 
 const EMPTY_FORM = { url: '', title: '', year: '', start: '', end: '' };
 
+function fmtSec(s) {
+  if (!s) return '';
+  const m = Math.floor(s / 60), r = s % 60;
+  return m + ':' + String(r).padStart(2, '0');
+}
+
 export function AdminView() {
   const [data, setData] = useState(null);
   const [anchors, setAnchors] = useState([]);
@@ -35,15 +41,23 @@ export function AdminView() {
     clearTimeout(toast._t);
     toast._t = setTimeout(() => setToastMsg(''), 2600);
   };
-  const applyData = (d) => {
+  // keepAnchors=true: beim Ändern von Videos die evtl. ungespeicherten Anker-Änderungen behalten
+  const applyData = (d, keepAnchors) => {
     if (!d) return;
-    setData(d);
-    setAnchors((d.anchors || []).map(a => ({ year: a.year, title: a.title })));
+    setData(prev => ({ ...d, examples: d.examples || (prev && prev.examples) || [] }));
+    if (!keepAnchors) setAnchors((d.anchors || []).map(a => ({ year: a.year, title: a.title })));
   };
 
+  const reload = async () => {
+    setErr('');
+    try { applyData(await api('GET', '/api/videos')); }
+    catch (e) { setErr(e.message); }
+  };
   useEffect(() => {
     let off = false;
-    api('GET', '/api/videos').then(d => { if (!off) applyData(d); }).catch(e => { if (!off) setErr(e.message); });
+    api('GET', '/api/videos')
+      .then(d => { if (!off) applyData(d); })
+      .catch(e => { if (!off) setErr(e.message); });
     return () => { off = true; };
   }, []);
 
@@ -53,7 +67,7 @@ export function AdminView() {
     setEditingId(v.id);
     setForm({
       url: v.videoId, title: v.title || '', year: String(v.year),
-      start: v.start ? String(v.start) : '', end: v.end ? String(v.end) : '',
+      start: fmtSec(v.start), end: fmtSec(v.end),
     });
     setErr('');
     try {
@@ -73,7 +87,7 @@ export function AdminView() {
       const r = editingId
         ? await api('PUT', '/api/videos/' + encodeURIComponent(editingId), body)
         : await api('POST', '/api/videos', body);
-      applyData(r.data);
+      applyData(r.data, true);
       toast(editingId ? 'Video aktualisiert ✓' : 'Video hinzugefügt ✓');
       resetForm();
     } catch (e) { setErr(e.message); }
@@ -84,7 +98,7 @@ export function AdminView() {
     setErr('');
     try {
       const r = await api('PUT', '/api/videos/' + encodeURIComponent(v.id), { active });
-      applyData(r.data);
+      applyData(r.data, true);
     } catch (e) { setErr(e.message); }
   };
 
@@ -93,7 +107,7 @@ export function AdminView() {
     setErr('');
     try {
       const r = await api('DELETE', '/api/videos/' + encodeURIComponent(v.id));
-      applyData(r.data);
+      applyData(r.data, true);
       if (preview && preview.id === v.id) setPreview(null);
       toast('Gelöscht');
     } catch (e) { setErr(e.message); }
@@ -109,7 +123,7 @@ export function AdminView() {
     setErr('');
     try {
       const r = await api('PUT', '/api/anchors', { anchors: anchors.map(a => ({ year: a.year, title: a.title })) });
-      applyData(r.data);
+      applyData(r.data, false);
       toast('Anker gespeichert ✓');
     } catch (e) { setErr(e.message); }
   };
@@ -117,21 +131,50 @@ export function AdminView() {
   if (!data) {
     return (
       <div className="wrap admin">
-        <h1>🎬 Video-Zeitleiste</h1>
-        {err ? <Card className="adm-err">{err}</Card> : <Card className="center muted">Lade Video-Liste…</Card>}
+        <h1>🎬 TorQuiz</h1>
+        {err
+          ? <Card><div className="adm-err">{err}</div><Btn kind="alt" className="btn-sm" onClick={reload}>Erneut laden</Btn></Card>
+          : <Card className="center muted">Lade Video-Liste…</Card>}
       </div>
     );
   }
 
   const videos = data.videos || [];
+  const examples = data.examples || [];
   const activeCount = videos.filter(v => v.active !== false).length;
+  const exampleState = (ex) => {
+    if (videos.some(v => v.videoId === ex.videoId)) return 'drin';
+    if (videos.some(v => v.year === ex.year)) return 'jahr';
+    return 'frei';
+  };
+  const openExamples = examples.filter(ex => exampleState(ex) === 'frei');
+
+  const importExamples = async (list) => {
+    if (busy || !list.length) return;
+    setErr(''); setBusy(true);
+    let okCount = 0; const errs = []; let latest = null;
+    for (const ex of list) {
+      try {
+        const r = await api('POST', '/api/videos', {
+          url: ex.url, title: ex.title, year: ex.year, start: ex.start || 0, end: ex.end || 0,
+        });
+        latest = r.data; okCount++;
+      } catch (e) {
+        errs.push((ex.title || ex.videoId) + ': ' + e.message);
+      }
+    }
+    if (latest) applyData(latest, true);
+    setBusy(false);
+    if (okCount) toast(okCount + ' Beispiel' + (okCount === 1 ? '' : 'e') + ' übernommen ✓');
+    if (errs.length) setErr(errs.join(' · '));
+  };
 
   return (
     <div className="wrap admin">
       <div className="adm-head">
         <div>
-          <h1>🎬 Video-Zeitleiste</h1>
-          <p className="muted">YouTube-Torvideos für das Zeitlinien-Spiel in PartyPlay pflegen.</p>
+          <h1>🎬 TorQuiz</h1>
+          <p className="muted">YouTube-Videos für TorQuiz in PartyPlay pflegen.</p>
         </div>
         <div className="adm-acts">
           <a className="btn btn-alt btn-sm" href="/tv">📺 TV</a>
@@ -143,7 +186,7 @@ export function AdminView() {
         <h2>So funktioniert's</h2>
         <div className="adm-note">
           Jede Partie nutzt <b>alle aktiven Videos</b> in zufälliger Reihenfolge. Der TV spielt das Video über den
-          offiziellen YouTube-Player (kein Download), die Handys ordnen das Tor in eine Zeitlinie ein.
+          offiziellen YouTube-Player (kein Download), die Handys ordnen das Ereignis in eine Zeitlinie ein.
           <b> Titel und Jahr werden erst bei der Auflösung gezeigt</b> – der Videotitel wird im Player maskiert.
           Pro Jahr ist genau ein Video erlaubt (auch nicht doppelt zu einem Anker).
           <br /><b>Vorschau testen:</b> Manche YouTube-Videos erlauben kein Einbetten (Fehler 101/150) – der Player zeigt
@@ -153,6 +196,52 @@ export function AdminView() {
         </div>
         {err && <div className="adm-err">{err}</div>}
       </Card>
+
+      {examples.length > 0 && (
+        <Card>
+          <h2>5 Beispiele zum Ausprobieren</h2>
+          <p className="muted" style={{ fontSize: 14 }}>
+            Frei nutzbare Clips (NASA, Blender Open Movies, erstes YouTube-Video) – ideal für einen ersten Test.
+            Mit einem Klick landen sie in deiner Video-Liste.
+          </p>
+          {examples.map(ex => {
+            const st = exampleState(ex);
+            return (
+              <div key={ex.videoId} className="adm-ex">
+                <div className="adm-vmeta">
+                  <div>
+                    <span className="adm-badge">{ex.year}</span>
+                    <b>{ex.title}</b>
+                    {ex.note ? <span className="muted"> · {ex.note}</span> : null}
+                  </div>
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    <a href={ex.url} target="_blank" rel="noreferrer">{ex.url}</a>
+                    {(ex.start || ex.end) ? (' · Ausschnitt ' + fmtSec(ex.start || 0) + '–' + (ex.end ? fmtSec(ex.end) : 'Ende')) : ''}
+                  </div>
+                </div>
+                <div className="adm-acts">
+                  {st === 'drin' && <span className="adm-ex-state ok">✓ in der Liste</span>}
+                  {st === 'jahr' && <span className="adm-ex-state bad">Jahr {ex.year} belegt</span>}
+                  {st === 'frei' && (
+                    <Btn kind="alt" className="btn-sm" disabled={busy} onClick={() => importExamples([ex])}>➕ übernehmen</Btn>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <div className="adm-acts" style={{ marginTop: 8 }}>
+            <Btn kind="warn" className="btn-sm" disabled={busy || !openExamples.length}
+              onClick={() => importExamples(openExamples)}>
+              {openExamples.length === 0
+                ? '✓ Alle Beispiele sind in der Liste'
+                : openExamples.length === examples.length
+                  ? '⬇ Alle 5 Beispiele übernehmen'
+                  : '⬇ ' + openExamples.length + ' fehlende Beispiele übernehmen'}
+            </Btn>
+          </div>
+          {err && <div className="adm-err">{err}</div>}
+        </Card>
+      )}
 
       <Card id="video-form">
         <h2>{editingId ? 'Video bearbeiten' : 'Video hinzufügen'}</h2>
@@ -181,6 +270,7 @@ export function AdminView() {
           </div>
         </div>
         <p className="muted" style={{ fontSize: 13 }}>Titel leer lassen? Dann wird er beim Anlegen von YouTube geholt (falls erreichbar). Start/Ende schneiden das Video im Player zu.</p>
+        {err && <div className="adm-err">{err}</div>}
         <div className="adm-acts">
           <Btn disabled={busy} onClick={save}>{editingId ? '💾 Speichern' : '➕ Hinzufügen'}</Btn>
           {editingId && <Btn kind="alt" onClick={resetForm}>Abbrechen</Btn>}

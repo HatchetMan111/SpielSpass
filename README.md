@@ -1,7 +1,7 @@
 # PartyPlay 🎮 – lokale TV + Handy Partyspiele
 
 TV als Host, Handys als Controller – **komplett im privaten Netzwerk, keine Cloud**.
-Spiele (13, alle auch ohne TV spielbar; 12 davon komplett offline): **Quiz**, **Video-Zeitleiste** (YouTube-Tore zeitlich einordnen, holt die Videos per offiziellem Embed aus dem Internet),
+Spiele (13, alle auch ohne TV spielbar; 12 davon komplett offline): **Quiz**, **TorQuiz** (YouTube-Videos zeitlich einordnen, holt die Clips per offiziellem Embed aus dem Internet),
 **Schach** (Brett antippen),
 **Farbrausch** (Farb-Kartenspiel, 2–6), **Stadt-Land-Fluss** (2–8, Timer + TV-Kontrolle), **Bingo** (2–12),
 **Vier in einer Reihe** (2), **Dorf & Wölfe** (4–12, geheime Rollen), **Geheimworte** (4+, 2 Teams + Chefs mit Geheim-Schlüssel),
@@ -39,7 +39,7 @@ Erwartete Ausgabe am Ende:
   TV  : http://192.168.1.70:8080/tv?room=<CODE>
   Lobby (TV+Handy): http://192.168.1.70:8080/
   Handy: http://192.168.1.70:8080/play?room=<CODE>
-  Admin (Video-Zeitleiste / YouTube-Links): http://192.168.1.70:8080/admin
+  Admin (TorQuiz / YouTube-Links): http://192.168.1.70:8080/admin
 ```
 
 ## Spielen (Rumpus-Prinzip: TV ist Host, Handy ist Controller)
@@ -52,21 +52,42 @@ Erwartete Ausgabe am Ende:
 6. Geheimworte: Chef-Ansicht (Farb-Schlüssel) vs. Rate-Ansicht (Wörter antippen) auf dem Handy. Bluff: Hole Cards geheim, Check/Call/Fold-Buttons, Pot + Community Cards auf TV. Malen: Finger-Canvas auf Handy (5 Farben), Raten per Text, Punkte für Rater + Maler. Würfel: Würfel antippen = halten, Kategorien-Blatt, Bonus ab 63. Wortverbot: Karte nur für Erklärer + Gegner-Team sichtbar, Richtig/Skip/Verstoß-Buttons, Teamwechsel nach 60 s.
 7. **Komfort:** „🔔 DU bist am Zug“ + Ton/Vibration, Online-Punkte (●/○), Sitz/Hand/Punkte überleben WLAN-Abbrüche (autom. Reconnect, 10 Min. Karenz). Offline-Spieler bei Farbrausch per „⏭ Zug überspringen“ übergehbar.
 
-## Video-Zeitleiste 🎬 (YouTube-Tore, v0.8.0)
+## TorQuiz 🎬 (YouTube-Videos zeitlich einordnen, v0.9.0)
 
-Vorbild GOALSTAR, aber selfhosted: Der TV spielt ein Fußball-Torvideo (offizieller YouTube-Embed-Player,
+Vorbild GOALSTAR, aber selfhosted: Der TV spielt ein YouTube-Video (offizieller YouTube-Embed-Player,
 `youtube-nocookie`, kein Download), jede:r Spieler:in ordnet das Ereignis in die **eigene Zeitlinie** ein.
 Richtige Lücke = 100 Punkte; die Karte wird danach bei allen an der richtigen Stelle eingefügt.
 Jede Zeitlinie startet mit zwei **Ankerkarten** (z. B. 1963, 1990). Eine Partie nutzt alle aktiven Videos
 in zufälliger Reihenfolge; 45 s Zeit pro Runde, Auto-Auflösung sobald alle Online-Spieler eingeordnet haben
-(Offline blockiert nicht). Jahr und Titel erscheinen erst bei der Auflösung – der Videotitel wird im Player
-maskiert, Klicks auf YouTube-Links sind blockiert. Ohne TV lässt sich das Video auch auf dem Handy öffnen.
+(Offline blockiert nicht; der Host kann die Auflösung auch erzwingen). Jahr und Titel erscheinen erst bei der
+Auflösung – der Videotitel wird im Player maskiert, Klicks auf YouTube-Links sind blockiert. Ohne TV lässt sich
+das Video auch auf dem Handy öffnen.
+
+### So funktioniert's – 5 Beispiele zum Ausprobieren
+
+Die 5 Beispiel-Clips sind frei nutzbar (NASA, Blender Open Movies, erstes YouTube-Video) und alle im echten
+YouTube-Player auf Einbettbarkeit geprüft. In `/admin` stehen sie unter „5 Beispiele zum Ausprobieren“ mit
+Ein-Klick-Übernahme (einzeln oder alle) – oder einfach Link + Jahr von Hand eintragen:
+
+| Jahr | Titel | Link |
+|---|---|---|
+| 1969 | Apollo 11: Landung auf dem Mond (NASA) | https://www.youtube.com/watch?v=nOcDftgR5UQ |
+| 2005 | Me at the zoo – das erste YouTube-Video | https://www.youtube.com/watch?v=jNQXAC9IVRw |
+| 2008 | Big Buck Bunny (Blender Open Movie, Ausschnitt 0:00–1:20) | https://www.youtube.com/watch?v=aqz-KE-bpKQ |
+| 2012 | Tears of Steel – Teaser (Blender Open Movie) | https://www.youtube.com/watch?v=WwHux5QZfC8 |
+| 2021 | NASA: Perseverance landet auf dem Mars | https://www.youtube.com/watch?v=GUqsH5y1j1M |
+
+Ablauf in 4 Schritten: 1. **Admin** (`/admin`): Video + Jahr + optional Titel/Schnitt eintragen (oder Beispiel
+übernehmen). 2. **TV** (`/tv`): Raum öffnen, „TorQuiz“ wählen, „Spiel starten“. 3. **Handys** (`/play?room=CODE`):
+beitreten, Video am TV ansehen. 4. Sobald das Video endet (oder der Host überspringt), Lücke in der eigenen
+Zeitlinie antippen, bestätigen, Auflösung mit Jahr/Titel + Punkten abwarten, „Weiter →“.
 
 **Videos pflegen:** `http://<LXC-IP>:8080/admin` (LAN, kein Login) – YouTube-Link oder Video-ID einfügen,
 Jahr (Pflicht), Titel (optional, sonst per YouTube-oEmbed), Start/Ende (mm:ss) für den Ausschnitt, aktiv/inaktiv,
 Vorschau. Jahre müssen eindeutig sein (auch gegenüber Ankerkarten). Daten liegen in
-`/opt/partyplay/data/videos.json` (nicht im Git, übersteht Updates; beim ersten Start werden 10 Demo-Tore
-1974–2014 aus `content/demo-videos.json` kopiert).
+`/opt/partyplay/data/videos.json` (nicht im Git, übersteht Updates; beim ersten Start werden die 5 Beispiele
+aktiv + 10 Fußball-Demo-Clips inaktiv aus `content/demo-videos.json` kopiert; die 5 Beispiele stehen zusätzlich
+in `content/example-videos.json`).
 
 > **YouTube & Recht:** TV und Handys brauchen Internet zu YouTube; die LXC-App selbst nur für oEmbed.
 > Es wird nichts heruntergeladen oder gehostet – Wiedergabe nur über den offiziellen Player. Fußball-Clips sind
@@ -74,7 +95,17 @@ Vorschau. Jahre müssen eindeutig sein (auch gegenüber Ankerkarten). Daten lieg
 > Veranstaltungen brauchen eine Lizenz. Keine Marken „GOALSTAR“/„Bundesliga“ in der App. Videos können bei
 > YouTube verschwinden oder Embed sperren → Fehlerhinweis im Player, Host kann die Runde überspringen.
 
-## Neu in v0.8.0 (Video-Zeitleiste)
+## Neu in v0.9.0 (TorQuiz + Bugfixes)
+
+- **Umbenennung:** Das Spiel heißt überall **TorQuiz** (TV, Handy, Admin, Startseite, Service, Installer, Doku); intern bleibt die Spiel-ID `tl`.
+- **5 freie Beispiele:** `content/example-videos.json` (NASA, Blender Open Movies, „Me at the zoo“) – im Admin unter „5 Beispiele zum Ausprobieren“ einzeln oder mit einem Klick übernehmbar; Demo-Seed startet mit 5 Beispielen aktiv, 10 Fußball-Demos inaktiv.
+- **Spät-Einsteiger gefixt:** Wer mitten im Spiel beitritt, erbt die bestehende Zeitlinie (Anker + bereits aufgelöste Karten) und kann die aktuelle Runde normal mitspielen; die korrekte Lücke wird pro Spieler berechnet.
+- **Private Spieldaten gefixt:** Der Handy-Client fordert Hände/Rollen/Karten wieder an (`fr:hand`, `wolf:role`, `gkey`, `bhand`, `mword`, `vcard`, `bcard`) – Wolf-Rollen, Geheimworte-Schlüssel, Bluff-Hände usw. waren im React-Client leer.
+- **TorQuiz-Steuerung:** Phasenabhängige Buttons (Video überspringen / Auflösung zeigen / Weiter), „Auflösung erzwingen“ (`tl:revealNow`), Offline-Spieler am TV markiert, Punktestand nur fürs aktive Spiel.
+- **Content-Store:** parallele Schreibvorgänge überschreiben sich nicht mehr, oEmbed-Timeout sauber aufgeräumt, Beispiele in der API; Admin behält ungespeicherte Anker beim Video-Toggle, zeigt Zeiten als mm:ss und hat „Erneut laden“ bei API-Fehlern.
+- **Player:** Ladezustand mit Fallback (kein Hänger, wenn der Start nicht greift).
+
+## Neu in v0.8.0 (TorQuiz)
 
 - **Neues Spiel `tl`:** YouTube-Torvideos am TV, Einordnen am Handy, Einzel-Zeitlinien mit Ankerkarten, 100 P pro richtig, Endstand + Konfetti.
 - **Admin-Seite `/admin`:** Videos/Anker per Web-UI pflegen, oEmbed-Titel, Start/Ende, Vorschau, Aktiv-Toggle, deutsche Fehlermeldungen (ungültiger Link, doppeltes Jahr, Anker-Kollision).
@@ -159,9 +190,9 @@ curl -fsS http://<LXC-IP>:8080/api/health       # → {"ok":true,...}
 ## Repo-Struktur
 
 ```
-server.js            # Express + Socket.IO, Räume, alle Spiele-Engines (Quiz/Video-Zeitleiste/Schach/Farbrausch/…)
-server/content.js    # Video-Zeitleiste: YouTube-Links + Ankerkarten (JSON-Store, oEmbed, Validierung)
-content/             # demo-videos.json (10 geprüfte, einbettbare Torvideos als Startwert)
+server.js            # Express + Socket.IO, Räume, alle Spiele-Engines (Quiz/TorQuiz/Schach/Farbrausch/…)
+server/content.js    # TorQuiz: YouTube-Links + Ankerkarten (JSON-Store, oEmbed, Validierung, Beispiele)
+content/             # demo-videos.json (5 Beispiele aktiv + 10 Fußball-Demos inaktiv), example-videos.json (5 freie Beispiele)
 data/                # NICHT im Git: videos.json (im LXC unter /opt/partyplay/data)
 client/              # React 18 + Vite: index/tv/play/admin (Multi-Page), 13 Spiel-Ansichten je Seite
 dist/                # committed Build-Output – der Server liefert dist/ aus, kein Node-Build im CT nötig
@@ -175,17 +206,17 @@ install/partyplay.sh # Proxmox LXC Install-Script
 ```bash
 npm install && npm install --prefix client   # Dev-Abhängigkeiten
 npm run build         # Vite-Build → dist/
-npm test              # Render-Fixtures + Timeline-Tests + E2E-Render + Vollspiel-Tests
+npm test              # Render-Fixtures + TorQuiz-Tests + E2E-Render + Vollspiel-Tests
 npm start             # Server auf :8080
 ```
 
-Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbrausch v1 ohne Stapeln. Bluff v1 Fixed-Limit ohne Erhöhen/Seite-Pots. Die 12 klassischen Spiele laufen offline (keine CDN/Fonts, keine Markennamen); nur die Video-Zeitleiste bindet YouTube per offiziellem Player ein.
+Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbrausch v1 ohne Stapeln. Bluff v1 Fixed-Limit ohne Erhöhen/Seite-Pots. Die 12 klassischen Spiele laufen offline (keine CDN/Fonts, keine Markennamen); nur TorQuiz bindet YouTube per offiziellem Player ein.
 
 ## Roadmap (geplant)
 
 | Spiel | Spieler | Aufwand | Status |
 |---|---|---|---|
-| Video-Zeitleiste (YouTube-Tore, Zeitlinie) | 1+ | mittel | ✅ v0.8.0 |
+| TorQuiz (YouTube-Videos zeitlich einordnen) | 1+ | mittel | ✅ v0.9.0 |
 | Stadt-Land-Fluss (Timer + TV-Kontrolle) | 2–8 | klein | ✅ v0.3.0 |
 | Bingo (TV zieht, Handy-Karten auto) | 2–12 | klein | ✅ v0.3.0 |
 | Vier in einer Reihe | 2 | klein | ✅ v0.3.0 |

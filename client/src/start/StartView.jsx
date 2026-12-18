@@ -18,7 +18,7 @@ export function StartView() {
       <div className="hero">
         <div className="hero-emoji">🎮</div>
         <h1>PartyPlay <span className="muted">lokal · TV + Handy</span></h1>
-        <p className="muted">{GAMES.length} Partyspiele im privaten Netzwerk – der Fernseher ist die Bühne, die Handys sind die Controller. Kein Konto, keine App; nur die Video-Zeitleiste holt ihre YouTube-Clips aus dem Netz.</p>
+        <p className="muted">{GAMES.length} Partyspiele im privaten Netzwerk – der Fernseher ist die Bühne, die Handys sind die Controller. Kein Konto, keine App; nur TorQuiz holt seine YouTube-Clips aus dem Netz.</p>
       </div>
 
       <div className="cards">
@@ -43,7 +43,7 @@ export function StartView() {
         <h2>So geht's</h2>
         <div>1️⃣ Alle im <b>gleichen WLAN</b> · 2️⃣ TV zeigt <b>Code + QR</b> · 3️⃣ Handy: Code + Name + Emoji, los!</div>
         <div className="muted">Läuft komplett im privaten Netzwerk: {location.origin}</div>
-        <div className="muted" style={{ marginTop: 6 }}>🎬 <a href="/admin">Video-Zeitleiste pflegen</a> (YouTube-Torvideos &amp; Ankerkarten)</div>
+        <div className="muted" style={{ marginTop: 6 }}>🎬 <a href="/admin">TorQuiz pflegen</a> (YouTube-Videos, 5 Beispiele &amp; Ankerkarten)</div>
       </Card>
 
       <Card>

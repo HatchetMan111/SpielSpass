@@ -1,7 +1,8 @@
 'use strict';
-/* E2E für die Video-Zeitleiste (tl): Server in-process, echte Sockets.
+/* E2E für TorQuiz (tl): Server in-process, echte Sockets.
    Prüft: kein Spoiler vor reveal, Einordnen richtig/falsch, Auto-Reveal, Timeout,
-   Reconnect, Offline blockiert nicht, Endstand, Admin-API (Links/Anker). */
+   Reconnect, Spät-Einsteiger, Offline blockiert nicht, erzwungene Auflösung,
+   Endstand, Admin-API (Links/Anker/Beispiele). */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -128,14 +129,24 @@ async function main() {
   ok(you && you.timeline && you.timeline.length === 4 && you.score === 100, 'Timeline + Punkte überleben Reconnect');
   p2 = p2b;
 
-  // --- Runde 3: 1980 (Lücke 1); Anna richtig, Ben falsch → 200:100, danach done ---
+  // --- Spät-Einsteiger: Caro kommt während der Auflösung dazu und erbt die Zeitlinie ---
+  const p3 = await connect(s => states.push(s));
+  const j3 = await emitP(p3, 'join-room', { code, name: 'Caro', pid: 'p3', avatar: '🐸' });
+  ok(j3 && j3.ok, 'Spät-Einsteiger kann mitten im Spiel beitreten');
+  you = await mine(p3);
+  ok(you && you.timeline && you.timeline.length === 4 && you.score === 0, 'Spät-Einsteiger bekommt dieselbe Zeitlinie (4 Karten)');
+
+  // --- Runde 3: 1980 (Lücke 1); Anna + Caro richtig, Ben falsch → 200:100, danach done ---
   tv.emit('tl:next'); await sleep(150);
   ok(lastState(states).tl.round === 2 && lastState(states).tl.videoId === 'aaaaaaaaaaa', 'Runde 3 zeigt Video A');
   tv.emit('tl:videoEnded'); await sleep(150);
-  p1.emit('tl:place', { gap: 1 }); p2.emit('tl:place', { gap: 2 }); await sleep(200);
+  p1.emit('tl:place', { gap: 1 }); p2.emit('tl:place', { gap: 2 }); p3.emit('tl:place', { gap: 1 }); await sleep(250);
   st = lastState(states);
   ok(st.tl.phase === 'reveal' && st.tl.resolution.year === 1980, 'Runde 3 Reveal 1980');
-  ok(st.tl.scores[p1.id] === 200 && st.tl.scores[p2.id] === 100, 'Endstand 200:100');
+  ok(st.tl.scores[p1.id] === 200 && st.tl.scores[p2.id] === 100 && st.tl.scores[p3.id] === 100, 'Endstand 200:100 (Caro 100)');
+  you = await mine(p3);
+  ok(you && you.timeline.length === 5 && you.score === 100 && you.result && you.result.ok, 'Caro: Timeline + richtige Einordnung mitten im Spiel');
+  p3.io.engine.close(); await sleep(250);
   tv.emit('tl:next'); await sleep(150);
   st = lastState(states);
   ok(st.tl.phase === 'done' && st.tl.scores[p1.id] === 200, 'Nach letzter Runde: Phase done');
@@ -164,6 +175,16 @@ async function main() {
   st = lastState(states);
   ok(st.tl.phase === 'reveal', 'Offline-Spieler blockiert Reveal nicht');
 
+  // --- Host erzwingt Auflösung (tl:revealNow) ---
+  tv.emit('tl:next'); await sleep(150);
+  tv.emit('tl:videoEnded'); await sleep(150);
+  ok(lastState(states).tl.phase === 'placing', 'Neue Runde: placing läuft');
+  tv.emit('tl:revealNow'); await sleep(200);
+  st = lastState(states);
+  ok(st.tl.phase === 'reveal' && st.tl.resolution.year === 1980, 'tl:revealNow erzwingt Auflösung');
+  { const r1 = (st.tl.results || []).find(x => x.id === p1.id);
+    ok(r1 && !r1.ok && r1.gap === null, 'Erzwungene Auflösung: keine Abgabe → 0 Punkte'); }
+
   // --- Admin-API ---
   const j = async (method, url, body) => {
     const res = await fetch(U + url, {
@@ -175,7 +196,8 @@ async function main() {
     return { status: res.status, js };
   };
   { const a = await j('GET', '/api/videos');
-    ok(a.status === 200 && a.js.ok && a.js.videos.length === 3 && a.js.anchors.length === 2, 'Admin-API: Video-Liste + Anker ladbar'); }
+    ok(a.status === 200 && a.js.ok && a.js.videos.length === 3 && a.js.anchors.length === 2, 'Admin-API: Video-Liste + Anker ladbar');
+    ok(Array.isArray(a.js.examples) && a.js.examples.length === 5 && a.js.examples.every(e => e.videoId && e.year && e.title), 'Admin-API: 5 Beispiel-Videos enthalten'); }
   { const a = await j('POST', '/api/videos', { url: 'kein-link', year: 1999 });
     ok(a.status === 400 && !a.js.ok, 'Admin-API: ungültiger Link abgelehnt'); }
   { const a = await j('POST', '/api/videos', { url: 'https://youtu.be/ddddddddddd', year: 2000, title: 'Doppelt' });
@@ -194,11 +216,17 @@ async function main() {
     ok(a.status === 200 && a.js.ok && a.js.data.videos.length === 4, 'Admin-API: Video löschen ok'); }
   { const a = await j('POST', '/api/videos', { url: 'https://youtu.be/fffffffffff', year: 2026, title: 'Neu' });
     ok(a.status === 200 && a.js.ok, 'Admin-API: Anlegen nach Löschen ok'); }
+  { const a = await j('POST', '/api/videos', { url: 'https://www.youtube.com/watch?v=nOcDftgR5UQ', title: 'Apollo 11: Landung auf dem Mond', year: 1969, start: 0, end: 0 });
+    ok(a.status === 200 && a.js.ok && a.js.video.id === 'nOcDftgR5UQ', 'Admin-API: Beispiel-Video übernehmbar'); }
+  { const a = await j('POST', '/api/videos', { url: 'https://www.youtube.com/watch?v=nOcDftgR5UQ', title: 'Doppelt', year: 2027 });
+    ok(a.status === 400 && /schon in der Liste/.test(a.js.err || ''), 'Admin-API: Beispiel nicht doppelt übernehmbar'); }
+  { const a = await j('POST', '/api/videos', { url: 'https://www.youtube.com/watch?v=ggggggggggg', title: 'Jahr belegt', year: 1969 });
+    ok(a.status === 400 && /vergeben/.test(a.js.err || ''), 'Admin-API: Beispiel-Jahr belegt abgelehnt'); }
 
   [tv, p1, p2].forEach(s => { try { s.close(); } catch (e) {} });
   server.close();
   try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (e) {}
-  console.log(fail ? `FAIL: ${fail} Prüfungen fehlgeschlagen` : 'OK: Timeline-Tests komplett grün');
+  console.log(fail ? `FAIL: ${fail} Prüfungen fehlgeschlagen` : 'OK: TorQuiz-Tests komplett grün');
   process.exit(fail ? 1 : 0);
 }
 main().catch(e => { console.log('TIMELINE-FAIL:', e && e.stack || e); process.exit(1); });

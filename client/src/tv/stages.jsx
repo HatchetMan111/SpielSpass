@@ -3,7 +3,7 @@ import { fmtCd, WG_CATS } from '../lib.js';
 import { Card, Countdown, PCard, Piece, PicCanvas } from '../ui.jsx';
 import { YtPlayer } from '../yt.jsx';
 
-// ---------- TV-Stage: 12 Spiel-Ansichten (reine Funktionen von state) ----------
+// ---------- TV-Stage: 13 Spiel-Ansichten (reine Funktionen von state) ----------
 
 export function QuizStage({ st, state, now }) {
   if (!st || st.phase === 'lobby') return <div className="tv-big">Quiz bereit – „Quiz starten“ drücken</div>;
@@ -286,9 +286,9 @@ export function WvStage({ st, state, now }) {
   );
 }
 
-// ---------- Video-Zeitleiste (YouTube-Tore) ----------
+// ---------- TorQuiz (YouTube-Tore) ----------
 export function TlStage({ st, state, emit, now }) {
-  if (!st) return <div className="tv-big">Video-Zeitleiste bereit – „Spiel starten“ drücken</div>;
+  if (!st) return <div className="tv-big">TorQuiz bereit – „Spiel starten“ drücken</div>;
   if (st.phase === 'done') {
     return (
       <Card>
@@ -329,12 +329,16 @@ export function TlStage({ st, state, emit, now }) {
         <div className="tv-big">📍 Wo gehört das Tor hin?</div>
         <Card>
           {players.length
-            ? players.map(p => (
-              <div key={p.id} className="player-line">
-                {(st.haveSubmitted && st.haveSubmitted[p.id]) ? '✅' : '⏳'} {p.name}
-              </div>
-            ))
-            : <span className="muted">Keine Spieler – „Weiter“ für die Auflösung.</span>}
+            ? players.map(p => {
+              const done = st.haveSubmitted && st.haveSubmitted[p.id];
+              const off = p.online === false;
+              return (
+                <div key={p.id} className="player-line">
+                  {done ? '✅' : off ? '⚪' : '⏳'} {p.name}{off ? ' (offline – blockiert nicht)' : ''}
+                </div>
+              );
+            })
+            : <span className="muted">Keine Spieler – „Auflösung zeigen“ drücken.</span>}
         </Card>
       </>
     );

@@ -3,7 +3,7 @@
 
 export const GAMES = [
   { id: 'quiz', name: 'Quiz', icon: '❓', desc: 'Fragen + Punkte', min: 1 },
-  { id: 'tl', name: 'Video-Zeitleiste', icon: '🎬', desc: 'YouTube-Tore einordnen', min: 1 },
+  { id: 'tl', name: 'TorQuiz', icon: '🎬', desc: 'YouTube-Videos einordnen', min: 1 },
   { id: 'chess', name: 'Schach', icon: '♟', desc: '2 Spieler · Brett tippen', min: 2 },
   { id: 'fr', name: 'Farbrausch', icon: '🃏', desc: '2–6 · Kartenspiel', min: 2 },
   { id: 'slf', name: 'Stadt-Land-Fluss', icon: '✏️', desc: 'Timer + Kontrolle', min: 1 },
