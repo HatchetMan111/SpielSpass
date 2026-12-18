@@ -27,5 +27,3 @@ export function renderPlay(state, myId, opts) {
       toast={function () {}} copyLink={function () {}} />
   );
 }
-
-export default { renderTv, renderPlay };

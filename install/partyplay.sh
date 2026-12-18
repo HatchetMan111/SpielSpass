@@ -128,11 +128,11 @@ setup_app() {
   fi
   exec_ct "node --version; npm --version"
   msg "Hole App-Code von github.com/${GH_USER}/${GH_REPO}@${GH_BRANCH} ..."
-  exec_ct "set -euxo pipefail; if [ -d /opt/${APP}/.git ]; then git -C /opt/${APP} fetch --all && git -C /opt/${APP} checkout ${GH_BRANCH} && git -C /opt/${APP} pull --ff-only || true; else rm -rf /opt/${APP}; git clone -b ${GH_BRANCH} https://github.com/${GH_USER}/${GH_REPO}.git /opt/${APP}; fi; ls -la /opt/${APP}"
+  exec_ct "set -euxo pipefail; if [ -d /opt/${APP}/.git ]; then git -C /opt/${APP} fetch origin ${GH_BRANCH} && git -C /opt/${APP} checkout ${GH_BRANCH} && git -C /opt/${APP} pull --ff-only origin ${GH_BRANCH}; else rm -rf /opt/${APP}; git clone -b ${GH_BRANCH} https://github.com/${GH_USER}/${GH_REPO}.git /opt/${APP}; fi; ls -la /opt/${APP}"
   msg "Installiere npm-Dependencies (production) ..."
-  exec_ct "set -euxo pipefail; cd /opt/${APP} && (npm ci --omit=dev || npm install --omit=dev)"
-  msg "Lege Datenverzeichnis für die Video-Zeitleiste an (YouTube-Links bleiben bei Updates erhalten) ..."
-  exec_ct "set -euxo pipefail; mkdir -p /opt/${APP}/data; if [ ! -f /opt/${APP}/data/videos.json ] && [ -f /opt/${APP}/content/demo-videos.json ]; then cp /opt/${APP}/content/demo-videos.json /opt/${APP}/data/videos.json; fi; ls -la /opt/${APP}/data"
+  exec_ct "set -euxo pipefail; cd /opt/${APP} && npm ci --omit=dev"
+  msg "Lege Dienstbenutzer und Datenverzeichnis für die Video-Zeitleiste an ..."
+  exec_ct "set -euxo pipefail; id -u ${APP} >/dev/null 2>&1 || useradd --system --user-group --home-dir /opt/${APP} --no-create-home --shell /usr/sbin/nologin ${APP}; mkdir -p /opt/${APP}/data; if [ ! -f /opt/${APP}/data/videos.json ] && [ -f /opt/${APP}/server/data/videos.json ]; then cp /opt/${APP}/server/data/videos.json /opt/${APP}/data/videos.json; elif [ ! -f /opt/${APP}/data/videos.json ] && [ -f /opt/${APP}/content/demo-videos.json ]; then cp /opt/${APP}/content/demo-videos.json /opt/${APP}/data/videos.json; fi; chown -R ${APP}:${APP} /opt/${APP}/data; ls -la /opt/${APP}/data"
   msg "Installiere systemd-Unit ..."
   exec_ct "set -euxo pipefail; cp /opt/${APP}/${APP}.service /etc/systemd/system/${APP}.service; systemctl daemon-reload; systemctl enable ${APP}; systemctl restart ${APP}"
 }

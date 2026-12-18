@@ -9,6 +9,7 @@ import { useNow, unlockAudio, fanfareTv } from './hooks.js';
 import { winKeyOf } from './lib.js';
 
 const qs = new URLSearchParams(location.search);
+const socket = io();
 
 // Eigene PID pro Seite: TV und Handy teilen sich sonst denselben localStorage-Key
 // → wer beide Seiten in einem Browser testet, "erbt" die TV-PID und klaut beim Join den TV-Sitz.
@@ -21,7 +22,7 @@ function stableId() {
 }
 
 function TvApp() {
-  const sock = useRef(io());
+  const sock = useRef(socket);
   const [state, setState] = useState(null);
   const [code, setCode] = useState((qs.get('room') || '').toUpperCase());
   const [toastMsg, setToastMsg] = useState(null);
@@ -29,7 +30,6 @@ function TvApp() {
   const now = useNow(500);
   const lastWin = useRef(null);
   const recreated = useRef(false);
-  const joinedOk = useRef(false);
 
   const toast = useCallback((msg) => {
     setToastMsg(msg);
@@ -59,7 +59,6 @@ function TvApp() {
             toast('Fehler: ' + (r.err || '?'));
             return;
           }
-          joinedOk.current = true;
         });
       }
     };

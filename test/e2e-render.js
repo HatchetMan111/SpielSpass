@@ -40,6 +40,8 @@ async function main() {
     phones.push(p);
   }
   const P = (i, ev, d) => emitP(phones[i], ev, d);
+  let chipsBefore = null;
+  let re = null;
 
   // --- Quiz ---
   tv.emit('quiz:start'); await sleep(400);
@@ -134,6 +136,18 @@ async function main() {
     if (!who || st.bluff.phase === 'done') break;
     await emitP(who, 'bluff:action', { act: 'call' }); await sleep(150);
   }
+  { const st = states[states.length - 1];
+    const me = st.bluff.players.find(p => p.id === phones[2].id);
+    chipsBefore = me ? me.chips : null; }
+  phones[2].io.engine.close(); await sleep(700);
+  re = io(U); re.on('state', s => states.push(s));
+  await new Promise(r => re.on('connect', r));
+  const reconnect = await emitP(re, 'join-room', { code, name: 'Caro', pid: 'pCaro', avatar: '🐼' });
+  phones[2] = re;
+  { const st = reconnect.state;
+    const me = st.bluff.players.find(p => p.id === re.id);
+    if (me && me.chips === chipsBefore) console.log('PASS Bluff-Chips über Reconnect gerettet (' + chipsBefore + ')');
+    else { console.log('BUG: Bluff-Chips nach Reconnect: vorher=' + chipsBefore + ' nachher=' + (me ? me.chips : 'fehlt')); process.exitCode = 1; } }
   // --- Malen ---
   tv.emit('select-game', { game: 'mr' }); await sleep(300);
   await emitP(tv, 'mr:start'); await sleep(400);
@@ -172,20 +186,8 @@ async function main() {
     if (st.tl && st.tl.phase === 'done' && Object.keys(st.tl.scores).length === 4) console.log('PASS Video-Zeitleiste bis done gespielt');
     else { console.log('BUG: Video-Zeitleiste nicht bis done, phase=' + (st.tl && st.tl.phase)); process.exitCode = 1; } }
   // --- Kick + Offline-Zustände ---
-  { const st = states[states.length - 1];
-    const me = st.bluff.players.find(p => p.id === phones[2].id);
-    global.__chipsBefore = me ? me.chips : null; }
   await emitP(tv, 'host:kick', { playerId: phones[3].id }); await sleep(300);
   phones[2].io.engine.close(); await sleep(700); // offline-Punkt
-  const re = await emitP(io(U), 'join-room', { code, name: 'Caro', pid: 'pCaro', avatar: '🐼' }); await sleep(300);
-  { const st = re.state || states[states.length - 1];
-    const caro = st.players.find(p => p.name === 'Caro');
-    if (caro && st.bluff) {
-      const me = st.bluff.players.find(p => p.id === caro.id);
-      const before = global.__chipsBefore;
-      if (me && me.chips === before) console.log('PASS Bluff-Chips über Reconnect gerettet (' + before + ')');
-      else console.log('BUG: Bluff-Chips nach Reconnect: vorher=' + before + ' nachher=' + (me ? me.chips : 'fehlt'));
-    } }
 
   // ------- Alle gefangenen States durch React-Renderer -------
   let fail = 0, checked = 0;
