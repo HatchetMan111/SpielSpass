@@ -1,5 +1,5 @@
 'use strict';
-/* TorQuiz – Inhaltsverwaltung (YouTube-Links + Jahr + Ankerkarten).
+/* Zeitvideo – Inhaltsverwaltung (YouTube-Links + Jahr + Ankerkarten).
    Daten liegen als JSON außerhalb des Repos (PARTYPLAY_DATA, Default ./data),
    beim ersten Start wird content/demo-videos.json kopiert. Kein Download,
    Videos werden nur per offiziellem YouTube-Embed abgespielt. */

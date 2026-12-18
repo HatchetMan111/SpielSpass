@@ -478,7 +478,7 @@ export function WvCtrl({ st, myId, emit, vcard, toast }) {
   );
 }
 
-// ---------- TorQuiz (YouTube-Tore) ----------
+// ---------- Zeitvideo (YouTube-Clips) ----------
 function gapText(timeline, gap) {
   const before = gap > 0 ? timeline[gap - 1] : null;
   const after = gap < timeline.length ? timeline[gap] : null;
@@ -498,7 +498,7 @@ export function TlCtrl({ st, state, myId, emit, tl, toast }) {
   useEffect(() => { setSel(null); setSentLocal(false); setShowPlayer(false); setPhoneEnded(false); }, [roundKey]);
 
   if (!st) {
-    return <Card>TorQuiz bereit – „Spiel starten“ unten antippen. Videos &amp; Anker unter <a href="/admin">/admin</a> pflegen.</Card>;
+    return <Card>Zeitvideo bereit – „Spiel starten“ unten antippen. Videos &amp; Anker unter <a href="/admin">/admin</a> pflegen.</Card>;
   }
   const mine = tl && tl.round === st.round ? tl : null;
   const timeline = (mine && mine.timeline) || (st.anchors || []).map(a => ({ id: 'anchor-' + a.year, year: a.year, title: a.title, anchor: true }));
@@ -509,7 +509,7 @@ export function TlCtrl({ st, state, myId, emit, tl, toast }) {
       <Card>
         <h2>🎬 Runde {st.round + 1} / {st.total}</h2>
         <div className="tv-big">📺 Schau auf den TV</div>
-        <p className="muted center">Das Torvideo läuft auf dem Fernseher. Danach ordnest du es in deine Zeitlinie ein.</p>
+        <p className="muted center">Das Video läuft auf dem Fernseher. Danach ordnest du es in deine Zeitlinie ein.</p>
         <Btn kind="alt" onClick={() => setShowPlayer(v => !v)}>{showPlayer ? 'Video-Player ausblenden' : '▶ Video hier öffnen (ohne TV)'}</Btn>
         {showPlayer && (
           <>
@@ -527,7 +527,7 @@ export function TlCtrl({ st, state, myId, emit, tl, toast }) {
   if (st.phase === 'placing') {
     return (
       <Card>
-        <h2>📍 Wo gehört dieses Tor hin? <CountdownInline endsAt={st.endsAt} /></h2>
+        <h2>📍 Wo gehört dieses Video hin? <CountdownInline endsAt={st.endsAt} /></h2>
         <p className="muted center">Tippe die passende Lücke in deiner Zeitlinie – dann bestätigen.</p>
         <div className="tl-list">
           {timeline.map((c, i) => (

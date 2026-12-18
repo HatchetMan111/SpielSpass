@@ -292,7 +292,7 @@ table.sheet td:first-child, table.sheet th:first-child { text-align: left; color
 /* ---------- Wörterbuch-Reste ---------- */
 .wrole { font-size: 17px; margin: 6px 0; }
 
-/* ---------- TorQuiz (YouTube-Tore) ---------- */
+/* ---------- Zeitvideo (YouTube-Clips) ---------- */
 .yt-wrap { margin: 10px 0; }
 .yt-frame {
   position: relative; width: 100%; aspect-ratio: 16 / 9;
@@ -334,7 +334,7 @@ table.sheet td:first-child, table.sheet th:first-child { text-align: left; color
 .tl-gap:disabled { opacity: .55; cursor: default; }
 .tl-wait { text-align: center; font-weight: 800; color: var(--ok); margin: 10px 0; }
 
-/* ---------- Admin (TorQuiz) ---------- */
+/* ---------- Admin (Zeitvideo) ---------- */
 .wrap.admin { max-width: 1000px; }
 .adm-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .adm-head .btn { margin: 0; }

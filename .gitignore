@@ -4,5 +4,5 @@ test/views/
 *.pid
 .DS_Store
 
-# TorQuiz: Inhalt (YouTube-Links) bleibt lokal im LXC
+# Zeitvideo: Inhalt (YouTube-Links) bleibt lokal im LXC
 data/

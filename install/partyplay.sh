@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PartyPlay – Proxmox VE Community-Scripts Stil Installation
-# Erstellt einen LXC-Container und installiert PartyPlay (TV=Host, Handy=Player: 13 lokale Partyspiele inkl. TorQuiz)
+# Erstellt einen LXC-Container und installiert PartyPlay (TV=Host, Handy=Player: 13 lokale Partyspiele inkl. Zeitvideo)
 # Einzeiler: bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)"
 set -euo pipefail
 
@@ -131,7 +131,7 @@ setup_app() {
   exec_ct "set -euxo pipefail; if [ -d /opt/${APP}/.git ]; then git -C /opt/${APP} fetch --all && git -C /opt/${APP} checkout ${GH_BRANCH} && git -C /opt/${APP} pull --ff-only || true; else rm -rf /opt/${APP}; git clone -b ${GH_BRANCH} https://github.com/${GH_USER}/${GH_REPO}.git /opt/${APP}; fi; ls -la /opt/${APP}"
   msg "Installiere npm-Dependencies (production) ..."
   exec_ct "set -euxo pipefail; cd /opt/${APP} && (npm ci --omit=dev || npm install --omit=dev)"
-  msg "Lege Datenverzeichnis für TorQuiz an (YouTube-Links bleiben bei Updates erhalten) ..."
+  msg "Lege Datenverzeichnis für Zeitvideo an (YouTube-Links bleiben bei Updates erhalten) ..."
   exec_ct "set -euxo pipefail; mkdir -p /opt/${APP}/data; if [ ! -f /opt/${APP}/data/videos.json ] && [ -f /opt/${APP}/content/demo-videos.json ]; then cp /opt/${APP}/content/demo-videos.json /opt/${APP}/data/videos.json; fi; ls -la /opt/${APP}/data"
   msg "Installiere systemd-Unit ..."
   exec_ct "set -euxo pipefail; cp /opt/${APP}/${APP}.service /etc/systemd/system/${APP}.service; systemctl daemon-reload; systemctl enable ${APP}; systemctl restart ${APP}"
@@ -151,7 +151,7 @@ verify() {
   echo "  TV  : http://${ip:-<LXC-IP>}:${PORT}/tv?room=<CODE>  (erst in Lobby Raum erstellen)"
   echo "  Lobby (TV+Handy): http://${ip:-<LXC-IP>}:${PORT}/"
   echo "  Handy: http://${ip:-<LXC-IP>}:${PORT}/play?room=<CODE>"
-  echo "  Admin (TorQuiz / YouTube-Links): http://${ip:-<LXC-IP>}:${PORT}/admin"
+  echo "  Admin (Zeitvideo / YouTube-Links): http://${ip:-<LXC-IP>}:${PORT}/admin"
   echo "  Container: CT $CTID (onboot=1), Service: systemctl status $APP (im CT)"
   echo "  Update: CTID=$CTID GH_USER=$GH_USER GH_REPO=$GH_REPO bash install/${APP}.sh"
   echo "  Deinstall: pct stop $CTID && pct destroy $CTID"

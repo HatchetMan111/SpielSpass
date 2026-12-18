@@ -21,7 +21,7 @@ app.get('/play', (req, res) => res.sendFile(path.join(DIST, 'play.html')));
 app.get('/admin', (req, res) => res.sendFile(path.join(DIST, 'admin.html')));
 app.get('/api/rooms', (req, res) => res.json({ rooms: [...rooms.keys()] }));
 
-// TorQuiz: Inhalte (YouTube-Links + Anker) lesen/schreiben – LAN-lokal, kein Login wie im Rest der App
+// Zeitvideo: Inhalte (YouTube-Links + Anker) lesen/schreiben – LAN-lokal, kein Login wie im Rest der App
 const wrapApi = (fn) => async (req, res) => {
   try {
     const out = await fn(req);
@@ -683,7 +683,7 @@ io.on('connection', (socket) => {
     quizNext(room);
   });
 
-  // TorQuiz (YouTube-Tore): Video → Einordnen → Auflösung
+  // Zeitvideo (YouTube-Clips): Video → Einordnen → Auflösung
   socket.on('tl:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
     try { tlStart(room); cb && cb({ ok: true }); }
@@ -1355,7 +1355,7 @@ function quizReveal(room) {
   room.quiz.revealTimer = setTimeout(() => quizNext(room), 6000);
 }
 
-// ---------- TorQuiz (YouTube-Tore, Vorbild GOALSTAR) ----------
+// ---------- Zeitvideo (YouTube-Clips, Vorbild GOALSTAR) ----------
 // Jede:r Spieler:in hat eine eigene Zeitlinie (Anker + richtig einsortierte Karten).
 // Phasen: video (TV spielt das Video) → placing (Handy ordnet ein) → reveal → done.
 // Jahr/Titel des laufenden Videos verlassen den Server erst bei reveal.
@@ -1377,7 +1377,7 @@ function tlState(room) {
     haveSubmitted: Object.fromEntries(Object.keys(tl.submissions).map(id => [id, true])),
     endsAt: tl.endsAt || null,
     scores: tl.scores,
-    resolution: tl.phase === 'reveal' && cur ? { year: cur.year, title: cur.title || 'Torvideo', correctGap: tl.correctGap } : null,
+    resolution: tl.phase === 'reveal' && cur ? { year: cur.year, title: cur.title || 'Video', correctGap: tl.correctGap } : null,
     results: tl.phase === 'reveal' && tl.results
       ? Object.entries(tl.results).map(([id, r]) => ({ id, name: nameOf(room, id) || 'Spieler', ok: r.ok, points: r.points, gap: r.gap, correctGap: r.correctGap }))
       : null,
@@ -1458,7 +1458,7 @@ function tlReveal(room) {
     if (ok) tl.scores[id] = (tl.scores[id] || 0) + 100;
     results[id] = { ok, gap, correctGap, points };
     // Karte wird bei allen an der richtigen Stelle eingefügt (auch bei falscher Schätzung)
-    timeline.splice(correctGap, 0, { id: cur.id, year: cur.year, title: cur.title || 'Torvideo', anchor: false, videoId: cur.videoId });
+    timeline.splice(correctGap, 0, { id: cur.id, year: cur.year, title: cur.title || 'Video', anchor: false, videoId: cur.videoId });
   }
   tl.correctGap = firstCorrectGap === null ? tl.anchors.filter(c => c.year < cur.year).length : firstCorrectGap;
   tl.results = results;

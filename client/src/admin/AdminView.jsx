@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Card, Btn, Toast } from '../ui.jsx';
 import { YtPlayer } from '../yt.jsx';
 
-// Admin-Seite für TorQuiz: YouTube-Links + Jahr + Ankerkarten pflegen.
+// Admin-Seite für Zeitvideo: YouTube-Links + Jahr + Ankerkarten pflegen.
 // Läuft im LAN ohne Login (wie der Rest von PartyPlay).
 
 async function api(method, url, body) {
@@ -131,7 +131,7 @@ export function AdminView() {
   if (!data) {
     return (
       <div className="wrap admin">
-        <h1>🎬 TorQuiz</h1>
+        <h1>🎬 Zeitvideo</h1>
         {err
           ? <Card><div className="adm-err">{err}</div><Btn kind="alt" className="btn-sm" onClick={reload}>Erneut laden</Btn></Card>
           : <Card className="center muted">Lade Video-Liste…</Card>}
@@ -173,8 +173,8 @@ export function AdminView() {
     <div className="wrap admin">
       <div className="adm-head">
         <div>
-          <h1>🎬 TorQuiz</h1>
-          <p className="muted">YouTube-Videos für TorQuiz in PartyPlay pflegen.</p>
+          <h1>🎬 Zeitvideo</h1>
+          <p className="muted">YouTube-Videos für Zeitvideo in PartyPlay pflegen.</p>
         </div>
         <div className="adm-acts">
           <a className="btn btn-alt btn-sm" href="/tv">📺 TV</a>

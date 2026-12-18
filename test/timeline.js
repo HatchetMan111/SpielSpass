@@ -1,5 +1,5 @@
 'use strict';
-/* E2E für TorQuiz (tl): Server in-process, echte Sockets.
+/* E2E für Zeitvideo (tl): Server in-process, echte Sockets.
    Prüft: kein Spoiler vor reveal, Einordnen richtig/falsch, Auto-Reveal, Timeout,
    Reconnect, Spät-Einsteiger, Offline blockiert nicht, erzwungene Auflösung,
    Endstand, Admin-API (Links/Anker/Beispiele). */
@@ -226,7 +226,7 @@ async function main() {
   [tv, p1, p2].forEach(s => { try { s.close(); } catch (e) {} });
   server.close();
   try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (e) {}
-  console.log(fail ? `FAIL: ${fail} Prüfungen fehlgeschlagen` : 'OK: TorQuiz-Tests komplett grün');
+  console.log(fail ? `FAIL: ${fail} Prüfungen fehlgeschlagen` : 'OK: Zeitvideo-Tests komplett grün');
   process.exit(fail ? 1 : 0);
 }
 main().catch(e => { console.log('TIMELINE-FAIL:', e && e.stack || e); process.exit(1); });

@@ -286,9 +286,9 @@ export function WvStage({ st, state, now }) {
   );
 }
 
-// ---------- TorQuiz (YouTube-Tore) ----------
+// ---------- Zeitvideo (YouTube-Clips) ----------
 export function TlStage({ st, state, emit, now }) {
-  if (!st) return <div className="tv-big">TorQuiz bereit – „Spiel starten“ drücken</div>;
+  if (!st) return <div className="tv-big">Zeitvideo bereit – „Spiel starten“ drücken</div>;
   if (st.phase === 'done') {
     return (
       <Card>
@@ -326,7 +326,7 @@ export function TlStage({ st, state, emit, now }) {
         <div className="muted center">
           Runde {st.round + 1} / {st.total} – am Handy einordnen! <b>{st.submitted} / {st.needed}</b> <Countdown endsAt={st.endsAt} now={now} />
         </div>
-        <div className="tv-big">📍 Wo gehört das Tor hin?</div>
+        <div className="tv-big">📍 Wo gehört dieses Video hin?</div>
         <Card>
           {players.length
             ? players.map(p => {
@@ -343,7 +343,7 @@ export function TlStage({ st, state, emit, now }) {
       </>
     );
   }
-  // Phase video: TV spielt das Torvideo, Jahr/Titel bleiben bis zur Auflösung verborgen
+  // Phase video: TV spielt das Video, Jahr/Titel bleiben bis zur Auflösung verborgen
   return (
     <>
       <div className="muted center">Runde {st.round + 1} / {st.total} · Welches Jahr? · Schau auf den TV</div>

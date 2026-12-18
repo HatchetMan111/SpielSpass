@@ -1,5 +1,5 @@
 [Unit]
-Description=PartyPlay – lokale TV+Handy Partyspiele (13 Spiele inkl. TorQuiz)
+Description=PartyPlay – lokale TV+Handy Partyspiele (13 Spiele inkl. Zeitvideo)
 After=network-online.target
 Wants=network-online.target
 
