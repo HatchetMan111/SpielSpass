@@ -30,7 +30,7 @@ DEBUG=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/S
 
 Was das Script tut (idempotent, `set -euo pipefail`):
 1. Prüft root + Proxmox (`pveversion`, `pct`); nutzt ein vorhandenes `debian-12-standard`-Template auf `TEMPLATE_STORAGE` oder lädt das neueste passende per `pveam` (die exakte Version im Default veraltet regelmäßig → automatischer Fallback)
-2. Erstellt den LXC (ohne `CTID`: nächste freie ID ab 200; Default 2 vCPU / 2 GB RAM / 8 GB Disk, `onboot: 1`, DHCP auf `vmbr0`)
+2. Erstellt den LXC (ohne `CTID`: sucht zuerst einen bestehenden CT mit Hostname `partyplay` → idempotenter Update-Pfad; sonst nächste freie ID ab 200; Default 2 vCPU / 2 GB RAM / 8 GB Disk, `onboot: 1`, DHCP auf `vmbr0`)
 3. Installiert Abhängigkeiten inkl. Node.js (Debian-12-Paket ≥18; falls zu alt → Node 20 via Nodesource), klont das Repo nach `/opt/partyplay`, `npm ci --omit=dev`, legt `/opt/partyplay/data` an (Demo-Videos als Startwert)
 4. Installiert + startet `partyplay.service` (`Restart=always`, `After=network-online.target`)
 5. Verifiziert `systemctl is-active` + `/api/health` + `/`, `/tv`, `/play`, `/admin` und gibt finale URLs + Container-IP aus

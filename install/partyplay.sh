@@ -64,9 +64,24 @@ next_free_vmid() {
   while guest_exists "$id"; do id=$((id + 1)); done
   echo "$id"
 }
-# Sicherer Auto-CT: wenn CTID fehlt/belegt ist, nimm nächste freie ID
+# Sucht einen bestehenden CT mit unserem Hostnamen (für idempotenten Einzeiler ohne CTID)
+find_ct_by_hostname() {
+  local name="$1" id hn
+  for id in $(pct list 2>/dev/null | awk 'NR>1 {print $1}'); do
+    hn="$(pct config "$id" 2>/dev/null | awk -F': ' '/^hostname:/{print $2; exit}' || true)"
+    if [[ "$hn" == "$name" ]]; then echo "$id"; return 0; fi
+  done
+  return 1
+}
+# Sicherer Auto-CT: wenn CTID fehlt/belegt ist, nimm bestehenden PartyPlay-CT oder nächste freie ID
 ensure_ctid() {
   if [[ -z "$CTID" ]]; then
+    local existing
+    if existing="$(find_ct_by_hostname "$CT_HOSTNAME")"; then
+      CTID="$existing"
+      msg "Vorhandener CT mit Hostname $CT_HOSTNAME gefunden (ID $CTID) – idempotenter Update-Pfad (App wird aktualisiert, CT bleibt)."
+      return
+    fi
     CTID="$(next_free_vmid 200)"
     msg "Kein CTID angegeben – nutze automatisch freie ID $CTID."
   elif guest_exists "$CTID"; then
