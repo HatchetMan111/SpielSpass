@@ -39,10 +39,10 @@ Erwartete Ausgabe am Ende:
 
 ```
 [partyplay] FERTIG ✅  PartyPlay läuft!
-  TV  : http://10.120.1.19:8080/tv?room=<CODE>  (erstellt automatisch einen Raum)
-  Lobby (TV+Handy): http://10.120.1.19:8080/
-  Handy: http://10.120.1.19:8080/play?room=<CODE>
-  Admin (Zeitvideo / YouTube-Links): http://10.120.1.19:8080/admin
+  TV  : http://10.120.1.93:8080/tv?room=<CODE>  (erstellt automatisch einen Raum)
+  Lobby (TV+Handy): http://10.120.1.93:8080/
+  Handy: http://10.120.1.93:8080/play?room=<CODE>
+  Admin (Zeitvideo / YouTube-Links): http://10.120.1.93:8080/admin
   Container: CT 209 (onboot=1), Service: systemctl status partyplay (im CT)
   Update: CTID=209 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)" _ update
   Deinstall: pct stop 209 && pct destroy 209

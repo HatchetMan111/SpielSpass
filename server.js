@@ -30,6 +30,7 @@ const DIST = path.join(__dirname, 'dist');
 app.use(express.static(DIST));
 
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'partyplay', time: new Date().toISOString() }));
+app.get('/favicon.ico', (req, res) => res.status(204).end());
 app.get('/tv', (req, res) => res.sendFile(path.join(DIST, 'tv.html')));
 app.get('/play', (req, res) => res.sendFile(path.join(DIST, 'play.html')));
 app.get('/admin', (req, res) => res.sendFile(path.join(DIST, 'admin.html')));
