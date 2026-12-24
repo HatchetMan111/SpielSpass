@@ -20,30 +20,35 @@ Proxmox-Stil: Installation wie **Proxmox VE Community Scripts** mit Einzeiler.
 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)"
 ```
 
-Mit eigenen Werten:
+Mit eigenen Werten (`CTID` ist optional – ohne Angabe nimmt das Script die nächste freie ID ab 200; ist die Wunsch-ID von einer VM belegt, rückt es automatisch weiter):
 
 ```bash
-CTID=200 GH_USER=HatchetMan111 GH_REPO=SpielSpass bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)"
+CTID=245 GH_USER=HatchetMan111 GH_REPO=SpielSpass bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)"
 # DEBUG mit vollem bash -x Log:
 DEBUG=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)"
 ```
 
 Was das Script tut (idempotent, `set -euo pipefail`):
-1. Prüft root + Proxmox (`pveversion`, `pct`), lädt Debian-12 LXC-Template falls nötig
-2. Erstellt LXC **CTID 200** (Default, 2 vCPU / 2 GB RAM / 8 GB Disk, `onboot: 1`, DHCP auf `vmbr0`)
-3. Installiert Node 20, klont das Repo nach `/opt/partyplay`, `npm ci --omit=dev`, legt `/opt/partyplay/data` an (Demo-Videos als Startwert)
+1. Prüft root + Proxmox (`pveversion`, `pct`); nutzt ein vorhandenes `debian-12-standard`-Template auf `TEMPLATE_STORAGE` oder lädt das neueste passende per `pveam` (die exakte Version im Default veraltet regelmäßig → automatischer Fallback)
+2. Erstellt den LXC (ohne `CTID`: nächste freie ID ab 200; Default 2 vCPU / 2 GB RAM / 8 GB Disk, `onboot: 1`, DHCP auf `vmbr0`)
+3. Installiert Abhängigkeiten inkl. Node.js (Debian-12-Paket ≥18; falls zu alt → Node 20 via Nodesource), klont das Repo nach `/opt/partyplay`, `npm ci --omit=dev`, legt `/opt/partyplay/data` an (Demo-Videos als Startwert)
 4. Installiert + startet `partyplay.service` (`Restart=always`, `After=network-online.target`)
-5. Verifiziert: `systemctl is-active` + `curl localhost:8080/api/health` + `/admin`, gibt finale URL + Container-IP aus
+5. Verifiziert `systemctl is-active` + `/api/health` + `/`, `/tv`, `/play`, `/admin` und gibt finale URLs + Container-IP aus
 
 Erwartete Ausgabe am Ende:
 
 ```
 [partyplay] FERTIG ✅  PartyPlay läuft!
-  TV  : http://192.168.1.70:8080/tv?room=<CODE>
-  Lobby (TV+Handy): http://192.168.1.70:8080/
-  Handy: http://192.168.1.70:8080/play?room=<CODE>
-  Admin (Zeitvideo / YouTube-Links): http://192.168.1.70:8080/admin
+  TV  : http://10.120.1.19:8080/tv?room=<CODE>  (erstellt automatisch einen Raum)
+  Lobby (TV+Handy): http://10.120.1.19:8080/
+  Handy: http://10.120.1.19:8080/play?room=<CODE>
+  Admin (Zeitvideo / YouTube-Links): http://10.120.1.19:8080/admin
+  Container: CT 209 (onboot=1), Service: systemctl status partyplay (im CT)
+  Update: CTID=209 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)" _ update
+  Deinstall: pct stop 209 && pct destroy 209
 ```
+
+(Beispiel vom Testlauf auf ProxSmartHome – IP und CTID können bei dir abweichen.)
 
 ## Spielen (Rumpus-Prinzip: TV ist Host, Handy ist Controller)
 
@@ -273,19 +278,21 @@ Env (`MOLE_MS`, `MOLE_SPAWN_MS`, `MOLE_LIFE_MS`, `MOLE_TICK_MS`) für Tests kür
 ## Update / Deinstall
 
 ```bash
-# Update (gleicher CT, neuer Code):
-CTID=200 bash install/partyplay.sh update
+# Update (gleicher CT, neuer Code; Daten in /opt/partyplay/data bleiben erhalten):
+CTID=209 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/SpielSpass/main/install/partyplay.sh)" _ update
+# oder aus lokalem Klon:
+CTID=209 bash install/partyplay.sh update
 # Im LXC: systemctl status partyplay / journalctl -u partyplay -f
 # Deinstall:
-pct stop 200 && pct destroy 200
+pct stop 209 && pct destroy 209
 ```
 
 ## Reboot-Test
 
 ```bash
-pct reboot 200
+pct reboot 209
 sleep 15
-pct exec 200 -- systemctl is-active partyplay   # → active
+pct exec 209 -- systemctl is-active partyplay   # → active (Locale-Warnungen auf stderr ignorieren)
 curl -fsS http://<LXC-IP>:8080/api/health       # → {"ok":true,...}
 ```
 

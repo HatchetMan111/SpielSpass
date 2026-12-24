@@ -25,22 +25,21 @@ DEBUG="${DEBUG:-0}"
 # ---------------- Debugging: volle Kette ----------------
 if [[ "$DEBUG" == "1" ]]; then set -x; fi
 FAIL_LINE=""; FAIL_CMD=""
-trap 'FAIL_LINE=$LINENO; FAIL_CMD=$BASH_COMMAND' ERR
 on_err() {
-  ec=$?
+  ec="${1:-$?}"
   echo "================================================================" >&2
   echo "[${APP}] FEHLER – volle Kette:" >&2
   echo "  Exit-Code : $ec" >&2
   echo "  Zeile     : ${FAIL_LINE:-?}" >&2
   echo "  Befehl    : ${FAIL_CMD:-?}" >&2
-  echo "  CTID      : $CTID  Host: $(hostname 2>/dev/null || true)" >&2
+  echo "  CTID      : ${CTID:-?}  Host: $(hostname 2>/dev/null || true)" >&2
   echo "  Tipp: erneut mit DEBUG=1 starten für bash -x Log:" >&2
   echo "    DEBUG=1 bash -c \"\$(wget -qLO - https://raw.githubusercontent.com/${GH_USER}/${GH_REPO}/${GH_BRANCH}/install/${APP}.sh)\"" >&2
-  echo "  LXC-Logs: pct logs $CTID  |  pct exec $CTID -- journalctl -u ${APP} -n 100 --no-pager" >&2
+  echo "  LXC-Logs: pct logs ${CTID:-?}  |  pct exec ${CTID:-?} -- journalctl -u ${APP} -n 100 --no-pager" >&2
   echo "================================================================" >&2
-  exit $ec
+  exit "$ec"
 }
-trap on_err ERR
+trap 'ec=$?; FAIL_LINE=$LINENO; FAIL_CMD=$BASH_COMMAND; on_err "$ec"' ERR
 
 msg()  { echo -e "\e[1;32m[${APP}]\e[0m $*"; }
 warn() { echo -e "\e[1;33m[${APP}]\e[0m WARN: $*" >&2; }
@@ -85,8 +84,17 @@ ensure_ctid() {
 ensure_template() {
   msg "Prüfe Template ${TEMPLATE_STORAGE}:vztmpl/${TEMPLATE} ..."
   if pveam list "$TEMPLATE_STORAGE" 2>/dev/null | grep -q "$TEMPLATE"; then msg "Template vorhanden."; return; fi
+  # Schon eine andere debian-12-standard-Version lokal? Dann ohne Download nutzen
+  # (die exakte Version im Default veraltet regelmäßig).
+  local existing
+  existing="$(pveam list "$TEMPLATE_STORAGE" 2>/dev/null | grep -o 'debian-12-standard_[^ ]*amd64.tar.zst' | sort -u | tail -n1 || true)"
+  if [[ -n "$existing" ]]; then
+    TEMPLATE="$existing"
+    msg "Exaktes Template fehlt – nutze vorhandenes: $TEMPLATE"
+    return
+  fi
   msg "Lade Template (pveam download) – das dauert einmalig ..."
-  pveam update
+  pveam update || true
   # Falls exakte Version nicht mehr existiert, nimm neuestes debian-12-standard
   if ! pveam download "$TEMPLATE_STORAGE" "$TEMPLATE"; then
     warn "Exaktes Template nicht gefunden, suche neuestes debian-12-standard ..."
@@ -139,21 +147,22 @@ setup_app() {
 
 verify() {
   msg "Verifiziere Installation ..."
-  local st; st="$(pct exec "$CTID" -- systemctl is-active "$APP" 2>&1 || true)"
-  echo "  systemctl is-active $APP -> $st"
-  [[ "$st" == "active" ]] || { pct exec "$CTID" -- journalctl -u "$APP" -n 100 --no-pager || true; die "Service $APP ist nicht active (Status: $st)."; }
+  # stderr von pct exec kann Host-Locale-Warnungen (perl) enthalten → nur stdout zählen
+  local st; st="$(pct exec "$CTID" -- systemctl is-active "$APP" 2>/dev/null | tr -d '\r' | tail -n 1 || true)"
+  echo "  systemctl is-active $APP -> ${st:-?}"
+  [[ "$st" == "active" ]] || { pct exec "$CTID" -- journalctl -u "$APP" -n 100 --no-pager || true; die "Service $APP ist nicht active (Status: ${st:-?})."; }
   msg "HTTP-Check auf localhost:${PORT} im CT ..."
-  pct exec "$CTID" -- bash -c "set -x; curl -fsS -m 10 http://localhost:${PORT}/api/health; echo; curl -fsS -m 10 -o /dev/null -w 'HTTP %{http_code} /\\n' http://localhost:${PORT}/; curl -fsS -m 10 -o /dev/null -w 'HTTP %{http_code} /admin\\n' http://localhost:${PORT}/admin"
+  pct exec "$CTID" -- bash -c "set -e; curl -fsS -m 10 http://localhost:${PORT}/api/health; echo; for p in / /tv /play /admin; do curl -fsS -m 10 -o /dev/null -w \"HTTP %{http_code} \$p\\n\" http://localhost:${PORT}\$p; done"
   local ip; ip="$(pct exec "$CTID" -- hostname -I 2>/dev/null | awk '{print $1}' || true)"
   echo ""
   echo "================================================================"
   msg "FERTIG ✅  PartyPlay läuft!"
-  echo "  TV  : http://${ip:-<LXC-IP>}:${PORT}/tv?room=<CODE>  (erst in Lobby Raum erstellen)"
+  echo "  TV  : http://${ip:-<LXC-IP>}:${PORT}/tv?room=<CODE>  (erstellt automatisch einen Raum)"
   echo "  Lobby (TV+Handy): http://${ip:-<LXC-IP>}:${PORT}/"
   echo "  Handy: http://${ip:-<LXC-IP>}:${PORT}/play?room=<CODE>"
   echo "  Admin (Zeitvideo / YouTube-Links): http://${ip:-<LXC-IP>}:${PORT}/admin"
   echo "  Container: CT $CTID (onboot=1), Service: systemctl status $APP (im CT)"
-  echo "  Update: CTID=$CTID GH_USER=$GH_USER GH_REPO=$GH_REPO bash install/${APP}.sh"
+  echo "  Update: CTID=$CTID bash -c \"\$(wget -qLO - https://raw.githubusercontent.com/${GH_USER}/${GH_REPO}/${GH_BRANCH}/install/${APP}.sh)\" _ update"
   echo "  Deinstall: pct stop $CTID && pct destroy $CTID"
   echo "================================================================"
 }
