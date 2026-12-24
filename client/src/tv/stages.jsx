@@ -1,7 +1,9 @@
 'use strict';
+import { useEffect, useRef } from 'react';
 import { fmtCd, WG_CATS } from '../lib.js';
 import { Card, Countdown, PCard, Piece, PicCanvas } from '../ui.jsx';
 import { YtPlayer } from '../yt.jsx';
+import { useAhLive, mergeAh } from '../ah.jsx';
 
 // ---------- TV-Stage: 13 Spiel-Ansichten (reine Funktionen von state) ----------
 
@@ -352,6 +354,107 @@ export function TlStage({ st, state, emit, now }) {
       <p className="muted center">Danach am Handy in die Zeitlinie einordnen. Titel &amp; Jahr gibt's erst bei der Auflösung.</p>
     </>
   );
+}
+
+// ---------- Airhockey (TV = Spielfeld) ----------
+const AH_NAME = { L: '🔴 ROT', R: '🔵 BLAU' };
+export function AirhockeyStage({ st, state }) {
+  const live = useAhLive();
+  const a = mergeAh(st, live);
+  if (!a) return <div className="tv-big">🏒 Airhockey bereit – Handys wählen ihr Team, dann „Spiel starten“</div>;
+  const players = (state && state.players) || [];
+  const roster = t => ((a.teams && a.teams[t]) || []).map(id => {
+    const p = players.find(x => x.id === id);
+    return p ? ((p.avatar || '🙂') + ' ' + p.name) : '?';
+  }).join(' · ') || '–';
+  return (
+    <>
+      <div className="ah-scorebar">
+        <div className="ah-teamname L">🔴 ROT<div className="ah-players">{roster('L')}</div></div>
+        <div className="ah-score">{a.score[0]} : {a.score[1]}</div>
+        <div className="ah-teamname R">🔵 BLAU<div className="ah-players">{roster('R')}</div></div>
+      </div>
+      <div className="ahrinkwrap">
+        <AhBoard a={a} players={players} />
+        {a.phase === 'lobby' && (
+          <div className="ahoverlay"><div>
+            <div className="tv-big">🏒 Airhockey</div>
+            <div className="muted center">Am Handy Team wählen (🔴 Rot / 🔵 Blau) – dann „Spiel starten“<br />Erster auf {a.target} Tore gewinnt.</div>
+          </div></div>
+        )}
+        {a.phase === 'count' && <div className="ahoverlay"><div className="ahcd">{a.cd || 0}</div></div>}
+        {a.phase === 'goal' && <div className="ahoverlay"><div className={'ahgoal ' + (a.goalFor || '')}>🥅 TOR!<br /><small>{AH_NAME[a.goalFor] || ''} trifft</small></div></div>}
+        {a.phase === 'done' && <div className="ahoverlay"><div className={'ahgoal ' + (a.winner || '')}>🏆 {AH_NAME[a.winner] || ''} GEWINNT!<br /><small>{a.score[0]} : {a.score[1]}</small></div></div>}
+      </div>
+      <p className="muted center">Schläger am Handy ziehen · Puck über die Banden · Erster auf {a.target} Tore</p>
+    </>
+  );
+}
+
+function AhBoard({ a, players }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    drawAh(cv, a, players);
+  }, [a, players]);
+  return <canvas ref={ref} width={1000} height={520} className="ahrink" />;
+}
+
+function ahRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function drawAh(cv, a, players) {
+  const ctx = cv.getContext && cv.getContext('2d'); if (!ctx) return;
+  const W = cv.width, H = cv.height, pad = 18;
+  const sx = (W - pad * 2) / 200, sy = (H - pad * 2) / 100;
+  const X = x => pad + x * sx, Y = y => pad + y * sy;
+  ctx.clearRect(0, 0, W, H);
+  // Spielfläche
+  ahRoundRect(ctx, X(0), Y(0), X(200) - X(0), Y(100) - Y(0), 28);
+  const g = ctx.createLinearGradient(0, Y(0), 0, Y(100));
+  g.addColorStop(0, '#132a52'); g.addColorStop(0.5, '#0c1b36'); g.addColorStop(1, '#132a52');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.save();
+  ahRoundRect(ctx, X(0), Y(0), X(200) - X(0), Y(100) - Y(0), 28); ctx.clip();
+  // Mittellinie + Anspielkreis
+  ctx.strokeStyle = 'rgba(248,113,113,.55)'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(X(100), Y(0)); ctx.lineTo(X(100), Y(100)); ctx.stroke();
+  ctx.beginPath(); ctx.arc(X(100), Y(50), Y(22) - Y(0), 0, Math.PI * 2); ctx.stroke();
+  // Torräume
+  ctx.strokeStyle = 'rgba(148,163,184,.28)'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(X(0), Y(50), Y(26) - Y(0), -Math.PI / 2, Math.PI / 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(X(200), Y(50), Y(26) - Y(0), Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+  // Tore (links Rot, rechts Blau)
+  const gy1 = Y(50 - 18), gy2 = Y(50 + 18);
+  ctx.fillStyle = '#ef4444'; ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 24; ctx.fillRect(X(0) - 8, gy1, 18, gy2 - gy1);
+  ctx.fillStyle = '#3b82f6'; ctx.shadowColor = '#3b82f6'; ctx.fillRect(X(200) - 10, gy1, 18, gy2 - gy1);
+  ctx.shadowBlur = 0;
+  ctx.restore();
+  // Bande
+  ctx.strokeStyle = '#3a5486'; ctx.lineWidth = 9;
+  ahRoundRect(ctx, X(0), Y(0), X(200) - X(0), Y(100) - Y(0), 28); ctx.stroke();
+  // Puck
+  const pk = a.puck || [100, 50];
+  ctx.beginPath(); ctx.arc(X(pk[0]), Y(pk[1]), Math.max(10, 3.3 * sy), 0, Math.PI * 2);
+  ctx.fillStyle = '#f8fafc'; ctx.shadowColor = '#93c5fd'; ctx.shadowBlur = 18; ctx.fill(); ctx.shadowBlur = 0;
+  ctx.lineWidth = 3; ctx.strokeStyle = '#0f172a'; ctx.stroke();
+  // Schläger
+  const rad = Math.max(18, 5.8 * sy);
+  for (const [id, p] of Object.entries(a.paddles || {})) {
+    const cx = X(p[0]), cy = Y(p[1]), team = p[2];
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fillStyle = team === 'L' ? '#ef4444' : '#3b82f6';
+    ctx.shadowColor = team === 'L' ? 'rgba(239,68,68,.7)' : 'rgba(59,130,246,.7)'; ctx.shadowBlur = 16; ctx.fill(); ctx.shadowBlur = 0;
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
+    const pl = (players || []).find(q => q.id === id);
+    ctx.font = Math.round(rad * 1.05) + 'px system-ui, -apple-system, "Segoe UI Emoji", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    ctx.fillText((pl && pl.avatar) || '🙂', cx, cy + 1);
+  }
 }
 
 function nameOf2(state, id) { const p = state.players.find(x => x.id === id); return p ? p.name : '?'; }

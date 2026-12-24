@@ -3,7 +3,7 @@ import { GAMES } from '../lib.js';
 import { Card, Btn, Chip, QR, Countdown } from '../ui.jsx';
 import {
   QuizStage, ChessStage, FrStage, SlfStage, BingoStage, VierStage,
-  WolfStage, GwStage, BluffStage, MrStage, WgStage, WvStage, TlStage,
+  WolfStage, GwStage, BluffStage, MrStage, WgStage, WvStage, TlStage, AirhockeyStage,
 } from './stages.jsx';
 
 // TV-Gesamtansicht (reine Props – Socket-Wiring passiert in entry-tv.jsx)
@@ -93,6 +93,7 @@ function Stage({ state, emit, now }) {
   switch (state.game) {
     case 'quiz': return <QuizStage st={st} state={state} now={now} />;
     case 'tl': return <TlStage st={st} state={state} emit={emit} now={now} />;
+    case 'ah': return <AirhockeyStage st={st} state={state} />;
     case 'chess': return <ChessStage st={st} state={state} />;
     case 'fr': return <FrStage st={st} state={state} />;
     case 'slf': return <SlfStage st={st} state={state} emit={emit} now={now} />;
@@ -121,6 +122,10 @@ function GameControls({ state, emit, toast }) {
       if (phase === 'placing') return <>{B('tl:revealNow', 'Auflösung zeigen →')}</>;
       if (phase === 'reveal') return <>{B('tl:next', 'Weiter →')}</>;
       return null;
+    }
+    case 'ah': {
+      const phase = state.ah && state.ah.phase;
+      return <>{B('ah:start', phase && phase !== 'lobby' && phase !== 'done' ? '🔄 Neues Spiel' : 'Spiel starten', 1)}</>;
     }
     case 'chess': return <>{B('chess:reset', 'Neues Spiel')}</>;
     case 'fr': return <>{B('fr:start', 'Karten geben', 1)}{B('fr:skip', '⏭ Zug überspringen (bei Offline)')}</>;

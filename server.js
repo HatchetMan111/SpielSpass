@@ -9,6 +9,10 @@ const content = require('./server/content.js');
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 const TL_PLACE_MS = Math.max(500, parseInt(process.env.TL_PLACE_MS || '45000', 10) || 45000);
+// Airhockey-Timings (Tests können sie per Env verkürzen)
+const AH_COUNT_MS = Math.max(300, parseInt(process.env.AH_COUNT_MS || '3000', 10) || 3000);
+const AH_GOAL_MS = Math.max(200, parseInt(process.env.AH_GOAL_MS || '1400', 10) || 1400);
+const AH_TICK_MS = 20;
 
 const app = express();
 app.use(express.json());
@@ -94,6 +98,7 @@ function roomState(room) {
     wg: room.wg ? { order: room.wg.order, turnId: room.wg.done ? null : room.wg.order[room.wg.turnIdx], turn: room.wg.done ? null : nameOf(room, room.wg.order[room.wg.turnIdx]), dice: room.wg.dice, held: room.wg.held, rollsLeft: room.wg.rollsLeft, sheets: room.wg.sheets, totals: Object.fromEntries(room.wg.order.map(id => [id, wgTotal(room.wg.sheets[id])])), done: room.wg.done, winners: (room.wg.winners || []).map(id => nameOf(room, id)) } : null,
     wv: room.wv ? { teams: { A: room.wv.teams.A.map(id => nameOf(room, id)), B: room.wv.teams.B.map(id => nameOf(room, id)) }, explTeam: room.wv.explTeam, explainer: nameOf(room, room.wv.explainerId), explainerId: room.wv.explainerId, scores: room.wv.scores, left: room.wv.deck.length - (room.wv.cardIdx % room.wv.deck.length), lastResult: room.wv.lastResult, endsAt: room.wv.endsAt || null } : null,
     tl: room.tl ? tlState(room) : null,
+    ah: room.ah ? { ...ahSnap(room), teams: { L: [...room.ah.teams.L], R: [...room.ah.teams.R] } } : null,
   };
 }
 function nameOf(room, id) { const p = room.players.get(id); return p ? p.name : null; }
@@ -141,6 +146,12 @@ function removePlayer(room, id) {
   if (room.tl) {
     delete room.tl.timelines[id]; delete room.tl.submissions[id]; delete room.tl.scores[id];
     if (room.tl.results) delete room.tl.results[id];
+  }
+  if (room.ah) {
+    room.ah.teams.L = room.ah.teams.L.filter(x => x !== id);
+    room.ah.teams.R = room.ah.teams.R.filter(x => x !== id);
+    delete room.ah.paddles[id];
+    if (room.ah.phase !== 'lobby' && !room.ah.teams.L.length && !room.ah.teams.R.length) { ahStop(room); room.ah = ahNew(); }
   }
 }
 function broadcast(code) { const r = rooms.get(code); if (r) io.to(code).emit('state', roomState(r)); }
@@ -299,6 +310,11 @@ function relinkRoom(room, oldId, newId, entry) {
     swap(room.tl.timelines); swap(room.tl.submissions); swap(room.tl.scores);
     if (room.tl.results) swap(room.tl.results);
   }
+  if (room.ah) {
+    for (const t of ['L', 'R']) room.ah.teams[t] = room.ah.teams[t].map(id => id === oldId ? newId : id);
+    const pd = room.ah.paddles[oldId];
+    if (pd && !room.ah.paddles[newId]) { room.ah.paddles[newId] = pd; delete room.ah.paddles[oldId]; }
+  }
 }
 
 // ---------- Farbrausch (vereinfacht) ----------
@@ -397,6 +413,146 @@ function vierWin(b) {
     }
   }
   return null;
+}
+
+// ---------- Airhockey (2 Teams, TV = Spielfeld, Handys = Schläger) ----------
+// Rink-Koordinaten: 200 × 100, Team L verteidigt das linke Tor (x=0), Team R das rechte (x=200).
+const AH_W = 200, AH_H = 100;
+const AH_GOAL_HALF = 18;            // Toröffnung: y 32..68
+const AH_PUCK_R = 3.2, AH_PADDLE_R = 5.8;
+const AH_PADDLE_SPEED = 290;        // Rink-Einheiten/s
+const AH_MAX_PUCK = 360, AH_MIN_PUCK = 55;
+function ahNew() {
+  return {
+    phase: 'lobby', round: 0, teams: { L: [], R: [] }, paddles: {},
+    score: { L: 0, R: 0 }, target: 7, puck: { x: 100, y: 50, vx: 0, vy: 0 },
+    winner: null, goalFor: null, countEndsAt: 0, goalUntil: 0, timer: null, stuck: 0,
+  };
+}
+function ahStop(room) { const a = room && room.ah; if (a && a.timer) { clearInterval(a.timer); a.timer = null; } }
+function ahSnap(room) {
+  const a = room && room.ah; if (!a) return null;
+  const paddles = {};
+  for (const [id, p] of Object.entries(a.paddles)) paddles[id] = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.team];
+  return {
+    round: a.round, phase: a.phase, score: [a.score.L, a.score.R],
+    puck: [Math.round(a.puck.x * 10) / 10, Math.round(a.puck.y * 10) / 10],
+    paddles, cd: a.phase === 'count' ? Math.max(0, Math.ceil((a.countEndsAt - Date.now()) / 1000)) : 0,
+    target: a.target, winner: a.winner, goalFor: a.goalFor || null,
+  };
+}
+function ahStartPos(a, team, id) {
+  const list = a.teams[team], n = list.length, i = Math.max(0, list.indexOf(id));
+  const spread = n > 1 ? Math.min(64, 20 * (n - 1)) : 0;
+  const y = n > 1 ? 50 + (i - (n - 1) / 2) * (spread / (n - 1)) : 50;
+  return { x: team === 'L' ? 24 : AH_W - 24, y };
+}
+function ahResetPositions(a) {
+  for (const t of ['L', 'R']) for (const id of a.teams[t]) {
+    const pos = ahStartPos(a, t, id), p = a.paddles[id];
+    if (p) { p.x = pos.x; p.y = pos.y; p.tx = pos.x; p.ty = pos.y; p.vx = 0; p.vy = 0; p.team = t; }
+    else a.paddles[id] = { x: pos.x, y: pos.y, tx: pos.x, ty: pos.y, vx: 0, vy: 0, team: t };
+  }
+  a.puck.x = 100; a.puck.y = 50; a.puck.vx = 0; a.puck.vy = 0; a.stuck = 0;
+}
+function ahMovePaddles(a, dt) {
+  for (const p of Object.values(a.paddles)) {
+    const px = p.x, py = p.y;
+    const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+    const max = AH_PADDLE_SPEED * dt;
+    if (d > 1e-4) { const s = Math.min(d, max); p.x += dx / d * s; p.y += dy / d * s; }
+    const minX = p.team === 'L' ? AH_PADDLE_R : 100 + AH_PADDLE_R;
+    const maxX = p.team === 'L' ? 100 - AH_PADDLE_R : AH_W - AH_PADDLE_R;
+    p.x = Math.max(minX, Math.min(maxX, p.x));
+    p.y = Math.max(AH_PADDLE_R, Math.min(AH_H - AH_PADDLE_R, p.y));
+    p.vx = (p.x - px) / dt; p.vy = (p.y - py) / dt;
+  }
+}
+function ahPaddleHit(puck, p) {
+  let dx = puck.x - p.x, dy = puck.y - p.y, d = Math.hypot(dx, dy);
+  const min = AH_PUCK_R + AH_PADDLE_R;
+  if (d >= min) return;
+  if (d < 1e-4) { dx = 1; dy = 0; d = 1; }
+  const nx = dx / d, ny = dy / d;
+  puck.x = p.x + nx * min; puck.y = p.y + ny * min;
+  const rvx = puck.vx - p.vx, rvy = puck.vy - p.vy;
+  const vn = rvx * nx + rvy * ny;
+  if (vn < 0) { const j = -(1 + 1.05) * vn; puck.vx += j * nx; puck.vy += j * ny; }
+  const sp = Math.hypot(puck.vx, puck.vy);
+  if (sp < AH_MIN_PUCK) { puck.vx = nx * AH_MIN_PUCK; puck.vy = ny * AH_MIN_PUCK; }
+}
+function ahGoal(a, team) {
+  a.score[team]++;
+  a.phase = 'goal'; a.goalFor = team; a.goalUntil = Date.now() + AH_GOAL_MS;
+  a.puck.x = 100; a.puck.y = 50; a.puck.vx = 0; a.puck.vy = 0; a.stuck = 0;
+}
+function ahStep(room, dt) {
+  const a = room && room.ah; if (!a) return;
+  let changed = false;
+  const now = Date.now();
+  if (a.phase === 'count') {
+    ahMovePaddles(a, dt);
+    if (now >= a.countEndsAt) {
+      a.phase = 'play';
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const ang = (Math.random() - 0.5) * Math.PI * 0.55;
+      a.puck.vx = Math.cos(ang) * 105 * dir; a.puck.vy = Math.sin(ang) * 105;
+      a.stuck = 0; changed = true;
+    }
+  } else if (a.phase === 'play') {
+    ahMovePaddles(a, dt);
+    const sub = 2, sdt = dt / sub;
+    for (let s = 0; s < sub && a.phase === 'play'; s++) {
+      const k = a.puck;
+      k.x += k.vx * sdt; k.y += k.vy * sdt;
+      const drag = Math.exp(-0.22 * sdt);
+      k.vx *= drag; k.vy *= drag;
+      if (k.y < AH_PUCK_R) { k.y = AH_PUCK_R; k.vy = Math.abs(k.vy) * 0.94; }
+      if (k.y > AH_H - AH_PUCK_R) { k.y = AH_H - AH_PUCK_R; k.vy = -Math.abs(k.vy) * 0.94; }
+      for (const p of Object.values(a.paddles)) {
+        ahPaddleHit(k, p);
+        if (k.y < AH_PUCK_R) { k.y = AH_PUCK_R; k.vy = Math.abs(k.vy) * 0.94; }
+        if (k.y > AH_H - AH_PUCK_R) { k.y = AH_H - AH_PUCK_R; k.vy = -Math.abs(k.vy) * 0.94; }
+      }
+      if (k.x < AH_PUCK_R) {
+        if (Math.abs(k.y - 50) < AH_GOAL_HALF - AH_PUCK_R * 0.5) { ahGoal(a, 'R'); changed = true; break; }
+        k.x = AH_PUCK_R; k.vx = Math.abs(k.vx) * 0.94;
+      } else if (k.x > AH_W - AH_PUCK_R) {
+        if (Math.abs(k.y - 50) < AH_GOAL_HALF - AH_PUCK_R * 0.5) { ahGoal(a, 'L'); changed = true; break; }
+        k.x = AH_W - AH_PUCK_R; k.vx = -Math.abs(k.vx) * 0.94;
+      }
+    }
+    if (a.phase === 'play') {
+      const sp = Math.hypot(a.puck.vx, a.puck.vy);
+      if (sp > AH_MAX_PUCK) { a.puck.vx *= AH_MAX_PUCK / sp; a.puck.vy *= AH_MAX_PUCK / sp; }
+      if (sp < 12) {
+        a.stuck += dt;
+        if (a.stuck > 3) {
+          const dir = Math.random() < 0.5 ? -1 : 1, ang = (Math.random() - 0.5) * Math.PI * 0.8;
+          a.puck.vx = Math.cos(ang) * 95 * dir; a.puck.vy = Math.sin(ang) * 95; a.stuck = 0;
+        }
+      } else a.stuck = 0;
+    }
+  } else if (a.phase === 'goal') {
+    ahMovePaddles(a, dt);
+    if (now >= a.goalUntil) {
+      if (a.score[a.goalFor] >= a.target) { a.phase = 'done'; a.winner = a.goalFor; }
+      else { ahResetPositions(a); a.phase = 'count'; a.countEndsAt = now + AH_COUNT_MS; }
+      changed = true;
+    }
+  }
+  if (changed && room.code) broadcast(room.code);
+  if (room.code && a.phase !== 'lobby') io.to(room.code).emit('ah', ahSnap(room));
+  if (a.phase === 'done' && a.timer) { clearInterval(a.timer); a.timer = null; }
+}
+function ahStartLoop(room) {
+  const a = room && room.ah; if (!a || a.timer) return;
+  const id = setInterval(() => {
+    const r = rooms.get(room.code);
+    if (!r || r.ah !== a) { clearInterval(id); if (a.timer === id) a.timer = null; return; }
+    ahStep(room, AH_TICK_MS / 1000);
+  }, AH_TICK_MS);
+  a.timer = id;
 }
 
 // ---------- Dorf & Wölfe ----------
@@ -919,6 +1075,65 @@ io.on('connection', (socket) => {
     broadcast(room.code);
   });
 
+  // Airhockey
+  socket.on('ah:seat', (data, cb) => {
+    if (typeof data === 'function') { cb = data; data = {}; }
+    const { team } = data || {};
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
+    if (socket.id === room.hostId) return cb && cb({ ok: false, err: 'Der TV spielt nicht mit' });
+    room.game = 'ah'; ensureGame(room);
+    const a = room.ah;
+    if (a.phase !== 'lobby' && a.phase !== 'count') return cb && cb({ ok: false, err: 'Spiel läuft schon – erst neues Spiel starten' });
+    if (team !== 'L' && team !== 'R') return cb && cb({ ok: false, err: 'Team wählen (L oder R)' });
+    for (const t of ['L', 'R']) a.teams[t] = a.teams[t].filter(x => x !== socket.id);
+    if (!a.teams[team].includes(socket.id)) a.teams[team].push(socket.id);
+    const pos = ahStartPos(a, team, socket.id);
+    a.paddles[socket.id] = { x: pos.x, y: pos.y, tx: pos.x, ty: pos.y, vx: 0, vy: 0, team };
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+  socket.on('ah:start', (data, cb) => {
+    if (typeof data === 'function') { cb = data; data = {}; }
+    data = data || {};
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
+    room.game = 'ah'; ensureGame(room);
+    const a = room.ah;
+    // Nur online spielbare Handys; Unzugeordnete automatisch ausbalancieren
+    const online = [...room.players.values()].filter(p => p.id !== room.hostId && p.online !== false).map(p => p.id);
+    for (const t of ['L', 'R']) a.teams[t] = a.teams[t].filter(id => online.includes(id));
+    for (const id of online) {
+      if (!a.teams.L.includes(id) && !a.teams.R.includes(id)) {
+        (a.teams.L.length <= a.teams.R.length ? a.teams.L : a.teams.R).push(id);
+      }
+    }
+    if (!a.teams.L.length || !a.teams.R.length) return cb && cb({ ok: false, err: 'Mind. 2 Spieler nötig – je 1 pro Team (Team am Handy wählen)' });
+    a.target = Math.max(1, Math.min(15, parseInt(data.target, 10) || 7));
+    a.round++;
+    a.score = { L: 0, R: 0 }; a.winner = null; a.goalFor = null; a.stuck = 0;
+    a.paddles = {};
+    for (const t of ['L', 'R']) for (const id of a.teams[t]) {
+      const pos = ahStartPos(a, t, id);
+      a.paddles[id] = { x: pos.x, y: pos.y, tx: pos.x, ty: pos.y, vx: 0, vy: 0, team: t };
+    }
+    a.puck = { x: 100, y: 50, vx: 0, vy: 0 };
+    a.phase = 'count'; a.countEndsAt = Date.now() + AH_COUNT_MS;
+    ahStartLoop(room);
+    broadcast(room.code);
+    io.to(room.code).emit('ah', ahSnap(room));
+    cb && cb({ ok: true });
+  });
+  socket.on('ah:move', ({ x, y } = {}) => {
+    const room = rooms.get(socket.data.code); const a = room && room.ah;
+    if (!a || (a.phase !== 'count' && a.phase !== 'play' && a.phase !== 'goal')) return;
+    const p = a.paddles[socket.id]; if (!p) return;
+    x = Number(x); y = Number(y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const minX = p.team === 'L' ? AH_PADDLE_R : 100 + AH_PADDLE_R;
+    const maxX = p.team === 'L' ? 100 - AH_PADDLE_R : AH_W - AH_PADDLE_R;
+    p.tx = Math.max(minX, Math.min(maxX, x));
+    p.ty = Math.max(AH_PADDLE_R, Math.min(AH_H - AH_PADDLE_R, y));
+  });
+
   // Dorf & Wölfe
   socket.on('wolf:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
@@ -1299,6 +1514,8 @@ io.on('connection', (socket) => {
 
 function ensureGame(room, reset) {
   if (reset && room.game !== 'tl' && room.tl) { if (room.tl.timer) clearTimeout(room.tl.timer); room.tl = null; }
+  if (room.game !== 'ah' && room.ah) { ahStop(room); room.ah = null; }
+  if (room.game === 'ah' && (!room.ah || reset)) { ahStop(room); room.ah = ahNew(); }
   if (room.game === 'tl' && (!room.tl || reset)) { if (room.tl && room.tl.timer) clearTimeout(room.tl.timer); room.tl = null; }
   if (room.game === 'quiz' && (!room.quiz || reset)) { if (room.quiz?.timer) clearTimeout(room.quiz.timer); if (room.quiz?.revealTimer) clearTimeout(room.quiz.revealTimer); room.quiz = { qIndex: 0, scores: Object.fromEntries([...room.players.keys()].map(id => [id, 0])), answers: {}, phase: 'lobby', lastResult: null, timer: null, revealTimer: null }; }
   if (room.game === 'chess' && (!room.chess || reset)) room.chess = { board: initBoard(), turn: 'w', history: [], whiteId: null, blackId: null };
@@ -1494,6 +1711,7 @@ setInterval(() => {
       if (room.mr?.timer) clearTimeout(room.mr.timer);
       if (room.wv?.timer) clearTimeout(room.wv.timer);
       if (room.tl?.timer) clearTimeout(room.tl.timer);
+      ahStop(room);
       rooms.delete(code); continue;
     }
     if (changed) broadcast(code);
@@ -1509,4 +1727,4 @@ process.on('uncaughtException', (err) => {
 });
 
 server.listen(PORT, HOST, () => console.log(`partyplay läuft auf http://${HOST}:${PORT}`));
-module.exports = { server, eval5, best7, cmpScore, wgScore, wgTotal, bingoWin, vierWin, legalMovesMap };
+module.exports = { server, eval5, best7, cmpScore, wgScore, wgTotal, bingoWin, vierWin, legalMovesMap, rooms, ahStep, ahSnap, ahNew };

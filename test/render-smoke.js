@@ -109,7 +109,23 @@ const tlStates = [
   { ...base, game: 'tl', tl: { phase: 'done', round: 3, total: 3, videoId: null, start: 0, end: 0, anchors: [], submitted: 0, needed: 2, haveSubmitted: {}, endsAt: null, scores: { sock1: 200, p2: 100 }, resolution: null, results: null } },
 ];
 
-const all = [...quizStates, ...chessStates, ...frStates, ...slfStates, ...bingoStates, ...vierStates, ...wolfStates, ...gwStates, ...bluffStates, ...mrStates, ...wgStates, ...wvStates, ...tlStates];
+const ahBase = {
+  round: 1, phase: 'play', score: [2, 1], puck: [60, 40],
+  paddles: { sock1: [60, 40, 'L'], p2: [140, 60, 'R'] },
+  cd: 0, target: 7, winner: null, goalFor: null, teams: { L: ['sock1'], R: ['p2'] },
+};
+const ahStates = [
+  { ...base, game: 'ah', ah: null },
+  { ...base, game: 'ah', ah: { ...ahBase, round: 0, phase: 'lobby', score: [0, 0], puck: [100, 50], paddles: {}, teams: { L: ['sock1'], R: [] } } },
+  { ...base, game: 'ah', ah: { ...ahBase, phase: 'count', cd: 3, score: [0, 0] } },
+  { ...base, game: 'ah', ah: { ...ahBase } },
+  { ...base, game: 'ah', ah: { ...ahBase, phase: 'goal', goalFor: 'L' } },
+  { ...base, game: 'ah', ah: { ...ahBase, phase: 'done', winner: 'R', score: [2, 7] } },
+  { ...base, game: 'ah', ah: { ...ahBase, phase: 'done', winner: 'L', teams: { L: [], R: [] } } },
+  { ...base, game: 'ah', ah: { ...ahBase, round: 2, teams: { L: [], R: ['p2'] } } }, // Zuschauer ohne Team
+];
+
+const all = [...quizStates, ...chessStates, ...frStates, ...slfStates, ...bingoStates, ...vierStates, ...wolfStates, ...gwStates, ...bluffStates, ...mrStates, ...wgStates, ...wvStates, ...tlStates, ...ahStates];
 run(all, 'SMOKE');
 console.log(fail ? `FAIL: ${fail}/${n}` : `OK: ${n * 2} Render-Pfade (TV + Handy) sauber`);
 process.exit(fail ? 1 : 0);

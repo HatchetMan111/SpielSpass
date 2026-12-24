@@ -3,7 +3,7 @@ import { GAMES, GAME_NAME, gamePhaseWaiting, turnInfo } from '../lib.js';
 import { Card, Btn, TurnBanner } from '../ui.jsx';
 import {
   QuizCtrl, ChessCtrl, FrCtrl, SlfCtrl, BingoCtrl, VierCtrl,
-  WolfCtrl, GwCtrl, BluffCtrl, MrCtrl, WgCtrl, WvCtrl, TlCtrl,
+  WolfCtrl, GwCtrl, BluffCtrl, MrCtrl, WgCtrl, WvCtrl, TlCtrl, AirhockeyCtrl,
 } from './ctrls.jsx';
 
 // Handy-Gesamtansicht (reine Props – Socket-Wiring passiert in entry-play.jsx)
@@ -61,6 +61,7 @@ function Controller({ state, st, myId, emit, priv, toast }) {
   switch (state.game) {
     case 'quiz': return <QuizCtrl st={st} state={state} myId={myId} emit={emit} />;
     case 'tl': return <TlCtrl st={st} state={state} myId={myId} emit={emit} tl={priv.tl} toast={toast} />;
+    case 'ah': return <AirhockeyCtrl st={st} state={state} myId={myId} emit={emit} toast={toast} />;
     case 'chess': return <ChessCtrl st={st} state={state} myId={myId} emit={emit} toast={toast} />;
     case 'fr': return <FrCtrl st={st} state={state} emit={emit} hand={priv.hand} toast={toast} />;
     case 'slf': return <SlfCtrl st={st} state={state} myId={myId} emit={emit} toast={toast} />;
@@ -89,6 +90,10 @@ function GameButtons({ state, emit, toast }) {
       if (phase === 'placing') return <>{B('tl:revealNow', '👁 Auflösung zeigen')}</>;
       if (phase === 'reveal') return <>{B('tl:next', 'Weiter →')}</>;
       return null;
+    }
+    case 'ah': {
+      const phase = state.ah && state.ah.phase;
+      return <>{B('ah:start', phase && phase !== 'lobby' && phase !== 'done' ? '🔄 Neues Spiel' : '▶ Spiel starten', 1)}</>;
     }
     case 'chess': return <>{B('chess:reset', '🔄 Neues Spiel')}</>;
     case 'fr': return <>{B('fr:start', '🃏 Karten geben', 1)}{B('fr:skip', '⏭ Zug überspringen')}</>;

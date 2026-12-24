@@ -4,6 +4,8 @@
    Findet echte "weißer Bildschirm / Room zu"-Bugs mit Server-Daten, nicht Hand-Fixtures. */
 process.env.PORT = '8450'; process.env.HOST = '127.0.0.1';
 process.env.PARTYPLAY_DATA = require('path').join(require('os').tmpdir(), 'pp-e2e-data-' + process.pid);
+process.env.AH_COUNT_MS = '400';
+process.env.AH_GOAL_MS = '200';
 const { server } = require('../server.js');
 const content = require('../server/content.js');
 const { renderTv, renderPlay } = require('./views/views.cjs');
@@ -171,6 +173,18 @@ async function main() {
   { const st = states[states.length - 1];
     if (st.tl && st.tl.phase === 'done' && Object.keys(st.tl.scores).length === 4) console.log('PASS Zeitvideo bis done gespielt');
     else { console.log('BUG: Zeitvideo nicht bis done, phase=' + (st.tl && st.tl.phase)); process.exitCode = 1; } }
+  // --- Airhockey ---
+  tv.emit('select-game', { game: 'ah' }); await sleep(250);
+  await P(0, 'ah:seat', { team: 'L' }); await P(1, 'ah:seat', { team: 'R' }); await sleep(250);
+  await emitP(tv, 'ah:start', { target: 3 }); await sleep(200);
+  { const st = states[states.length - 1];
+    if (st.ah && st.ah.phase === 'count') console.log('PASS Airhockey Start (count)');
+    else { console.log('BUG: Airhockey Start phase=' + (st.ah && st.ah.phase)); process.exitCode = 1; } }
+  phones[0].emit('ah:move', { x: 80, y: 40 }); phones[1].emit('ah:move', { x: 120, y: 60 });
+  await sleep(650); // Countdown 400 ms → play
+  { const st = states[states.length - 1];
+    if (st.ah && st.ah.phase === 'play') console.log('PASS Airhockey läuft (play)');
+    else { console.log('BUG: Airhockey play phase=' + (st.ah && st.ah.phase)); process.exitCode = 1; } }
   // --- Kick + Offline-Zustände ---
   { const st = states[states.length - 1];
     const me = st.bluff.players.find(p => p.id === phones[2].id);

@@ -7,6 +7,7 @@ import { TvView } from './tv/TvView.jsx';
 import { Confetti, Toast } from './ui.jsx';
 import { useNow, unlockAudio, fanfareTv } from './hooks.js';
 import { winKeyOf } from './lib.js';
+import { AhLiveProvider } from './ah.jsx';
 
 const qs = new URLSearchParams(location.search);
 
@@ -86,7 +87,9 @@ function TvApp() {
   return (
     <>
       <Confetti fireKey={fireKey} />
-      <TvView state={state} emit={emit} code={code} url={url} now={now} toast={toast} />
+      <AhLiveProvider sock={sock.current}>
+        <TvView state={state} emit={emit} code={code} url={url} now={now} toast={toast} />
+      </AhLiveProvider>
       <Toast msg={toastMsg} />
     </>
   );

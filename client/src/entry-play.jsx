@@ -8,6 +8,7 @@ import { AvatarPicker } from './play/ctrls.jsx';
 import { Card, Btn, Toast } from './ui.jsx';
 import { unlockAudio, useSockEvent, buzz, fanfarePhone } from './hooks.js';
 import { GAME_NAME, turnInfo } from './lib.js';
+import { AhLiveProvider } from './ah.jsx';
 
 const qs = new URLSearchParams(location.search);
 
@@ -177,7 +178,9 @@ function PlayApp() {
         <span className="muted">Spiel: {GAME_NAME[state.game] || state.game}</span>
       </div>
       {connLost && <Card className="center">📡 Verbindung weg – verbinde neu… deine Sitzung bleibt erhalten.</Card>}
-      <PlayView state={state} myId={sock.current.id} emit={emit} me={me} priv={priv} toast={toast} copyLink={copyLink} />
+      <AhLiveProvider sock={sock.current}>
+        <PlayView state={state} myId={sock.current.id} emit={emit} me={me} priv={priv} toast={toast} copyLink={copyLink} />
+      </AhLiveProvider>
       <Toast msg={toastMsg} />
     </div>
   );

@@ -4,6 +4,7 @@ import { AVATARS, FR_COLORS, FR_LABEL, PIECES_W, PIECES_B, WG_CATS, MR_COLORS } 
 import { useNow } from '../hooks.js';
 import { Card, Btn, PCard, PicCanvas } from '../ui.jsx';
 import { YtPlayer } from '../yt.jsx';
+import { useAhLive, mergeAh } from '../ah.jsx';
 
 // ---------- Handy-Controller: 13 Spiele ----------
 // Alle Komponenten sind rein (props: st=Spiel-Substate, state, myId, emit, priv=private Socket-Daten)
@@ -597,6 +598,124 @@ export function TlCtrl({ st, state, myId, emit, tl, toast }) {
       <div className="tv-big">Du: {(mine ? mine.score : (st.scores[myId] || 0))} P</div>
       {rows.map((r, i) => <div key={i} className="rank-line">{i + 1}. {r.name} – {r.s} P</div>)}
     </Card>
+  );
+}
+
+// ---------- Airhockey (TV = Spielfeld, Handy = Schläger) ----------
+const AH_TEAM_NAME = { L: '🔴 Rot', R: '🔵 Blau' };
+function ahTeamOf(st, myId) {
+  if (!st || !st.teams) return null;
+  if ((st.teams.L || []).includes(myId)) return 'L';
+  if ((st.teams.R || []).includes(myId)) return 'R';
+  return null;
+}
+
+export function AirhockeyCtrl({ st, state, myId, emit, toast }) {
+  const live = useAhLive();
+  const a = mergeAh(st, live);
+  const myTeam = ahTeamOf(a, myId);
+  if (!a) return <Card>Airhockey bereit – Team wählen und „Spiel starten“ unten antippen.</Card>;
+  const players = (state && state.players) || [];
+  const nameOfP = id => { const p = players.find(x => x.id === id); return p ? p.name : '?'; };
+  const teamList = t => ((a.teams && a.teams[t]) || []).map(nameOfP).join(', ') || '–';
+  const canSeat = a.phase === 'lobby' || a.phase === 'count';
+
+  if (a.phase === 'lobby' || !myTeam) {
+    return (
+      <Card>
+        <h2>🏒 Airhockey</h2>
+        <p className="muted center">Zieh deinen Schläger auf dem Spielfeld unten mit dem Finger – dein Tor ist unten, der Puck läuft über den TV. Erster auf {a.target} Tore gewinnt.</p>
+        {canSeat && (
+          <>
+            <div className="center muted">Wähle dein Team:</div>
+            <div className="row">
+              <Btn kind={myTeam === 'L' ? 'primary' : 'alt'} onClick={() => emit('ah:seat', { team: 'L' }, r => { if (r && !r.ok) toast(r.err || 'Fehler'); })}>🔴 Team Rot</Btn>
+              <Btn kind={myTeam === 'R' ? 'primary' : 'alt'} onClick={() => emit('ah:seat', { team: 'R' }, r => { if (r && !r.ok) toast(r.err || 'Fehler'); })}>🔵 Team Blau</Btn>
+            </div>
+          </>
+        )}
+        <div className="ah-teams">
+          <div><b>🔴 Rot:</b> {teamList('L')}</div>
+          <div><b>🔵 Blau:</b> {teamList('R')}</div>
+        </div>
+        {a.phase === 'lobby' && <p className="muted center">Start: „▶ Spiel starten“ unten in der Spielsteuerung (mind. 1 Spieler pro Team).</p>}
+        {a.phase === 'count' && <div className="tv-big">⏳ {a.cd || 0}</div>}
+        {a.phase === 'goal' && <div className="tv-big">🥅 Tor für {AH_TEAM_NAME[a.goalFor]}!</div>}
+        {a.phase === 'done' && <div className="tv-big">🏆 {AH_TEAM_NAME[a.winner]} gewinnt! {a.score[0]} : {a.score[1]}</div>}
+        {!myTeam && a.phase !== 'lobby' && a.phase !== 'done' && <p className="muted center">Du schaust zu – beim nächsten Spiel Team wählen.</p>}
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <div className="ah-head">
+        <span><b>{AH_TEAM_NAME[myTeam]}</b> · Du: {nameOfP(myId)}</span>
+        <span className="muted">Erster auf {a.target}</span>
+      </div>
+      <div className="center score-line">🔴 {a.score[0]} : {a.score[1]} 🔵</div>
+      {a.phase === 'done' ? (
+        <div className="tv-big">{a.winner === myTeam ? '🏆 Gewonnen!' : '😢 Verloren – nochmal?'}<br /><small>{a.score[0]} : {a.score[1]}</small></div>
+      ) : (
+        <>
+          <AhPad a={a} myId={myId} myTeam={myTeam} emit={emit} players={players} />
+          {a.phase === 'count' && <div className="center tv-big">⏳ {a.cd || 0}</div>}
+          {a.phase === 'goal' && <div className="center tv-big">🥅 Tor für {AH_TEAM_NAME[a.goalFor]}!</div>}
+          <p className="muted center">Finger auf dem Feld ziehen = Schläger bewegen. Schau auf den TV!</p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function AhPad({ a, myId, myTeam, emit, players }) {
+  const padRef = useRef(null);
+  const drag = useRef(false);
+  const lastSent = useRef(0);
+  const send = (e, force) => {
+    const el = padRef.current; if (!el) return;
+    const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (!force && now - lastSent.current < 28) return;
+    lastSent.current = now;
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const u = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const v = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    const y = u * 100;
+    const d = (1 - v) * 100;
+    const x = myTeam === 'L' ? d : 200 - d;
+    emit('ah:move', { x, y });
+  };
+  const down = (e) => {
+    e.preventDefault();
+    drag.current = true;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {}
+    send(e, true);
+  };
+  const move = (e) => { if (!drag.current) return; e.preventDefault(); send(e, false); };
+  const up = (e) => { if (!drag.current) return; drag.current = false; send(e, true); };
+  const pos = (x, y, team) => {
+    const d = team === 'L' ? x : 200 - x;
+    return { left: y + '%', top: (100 - d) + '%' };
+  };
+  const entries = Object.entries(a.paddles || {});
+  const puck = a.puck || [100, 50];
+  const pd = myTeam === 'L' ? puck[0] : 200 - puck[0];
+  return (
+    <div className="ahpad" ref={padRef}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <div className="ahpad-line" />
+      <div className={'ahpad-goal ' + myTeam} />
+      <div className="ahpad-label">DEIN TOR ↓</div>
+      {entries.filter(([, p]) => p[2] === myTeam).map(([id, p]) => {
+        const pl = players.find(q => q.id === id);
+        return (
+          <div key={id} className={'ahdot ' + p[2] + (id === myId ? ' me' : '')} style={pos(p[0], p[1], p[2])}>
+            {(pl && pl.avatar) || '🙂'}
+          </div>
+        );
+      })}
+      {pd <= 100 && <div className="ahpuck" style={{ left: Math.max(0, Math.min(100, puck[1])) + '%', top: (100 - Math.max(0, pd)) + '%' }} />}
+    </div>
   );
 }
 

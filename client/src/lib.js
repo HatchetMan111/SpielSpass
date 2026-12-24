@@ -4,6 +4,7 @@
 export const GAMES = [
   { id: 'quiz', name: 'Quiz', icon: '❓', desc: 'Fragen + Punkte', min: 1 },
   { id: 'tl', name: 'Zeitvideo', icon: '🎬', desc: 'YouTube-Videos einordnen', min: 1 },
+  { id: 'ah', name: 'Airhockey', icon: '🏒', desc: '2 Teams · Schläger ziehen', min: 2 },
   { id: 'chess', name: 'Schach', icon: '♟', desc: '2 Spieler · Brett tippen', min: 2 },
   { id: 'fr', name: 'Farbrausch', icon: '🃏', desc: '2–6 · Kartenspiel', min: 2 },
   { id: 'slf', name: 'Stadt-Land-Fluss', icon: '✏️', desc: 'Timer + Kontrolle', min: 1 },
@@ -48,6 +49,7 @@ export function gamePhaseWaiting(state) {
   if (g === 'tl') return !state.tl || state.tl.phase === 'video' || state.tl.phase === 'done';
   if (g === 'wolf') return !state.wolf || state.wolf.phase === 'lobby';
   if (g === 'mr') return !state.mr;
+  if (g === 'ah') return !state.ah || state.ah.phase === 'lobby';
   return !state[g];
 }
 
@@ -62,6 +64,7 @@ export function winKeyOf(state) {
   if (state.bluff && state.bluff.phase === 'done') return 'bluff:' + (state.bluff.winners || []).join(',');
   if (state.wg && state.wg.done) return 'wg:' + (state.wg.winners || []).join(',');
   if (state.tl && state.tl.phase === 'done') return 'tl:' + JSON.stringify(state.tl.scores || {});
+  if (state.ah && state.ah.phase === 'done' && state.ah.winner) return 'ah:' + state.ah.round + ':' + state.ah.winner + ':' + (state.ah.score || []).join('-');
   return null;
 }
 
@@ -140,6 +143,15 @@ export function turnInfo(state, myId, priv) {
       return { key: 'tl-place-' + T.round, mine, text: mine ? '🔔 Jetzt einordnen!' : 'Warte auf die anderen…' };
     }
     if (T.phase === 'reveal') return { key: 'tl-reveal-' + T.round, mine: false, text: '✅ Auflösung: ' + (T.resolution ? T.resolution.year : '') };
+  }
+  if (state.game === 'ah' && state.ah) {
+    const A = state.ah;
+    const teamName = t => (t === 'L' ? '🔴 Rot' : '🔵 Blau');
+    if (A.phase === 'lobby') return { key: 'ah-lobby-' + A.round, mine: false, text: '🏒 Team am Handy wählen – dann Start' };
+    if (A.phase === 'done') return { key: 'ah-done-' + A.round, mine: false, text: '🏆 ' + teamName(A.winner) + ' gewinnt!' };
+    if (A.phase === 'goal') return { key: 'ah-goal-' + A.round + '-' + (A.goalFor || ''), mine: false, text: '🥅 Tor für ' + teamName(A.goalFor) + '!' };
+    if (A.phase === 'count') return { key: 'ah-count-' + A.round, mine: false, text: '⏳ Gleich geht’s los – Schläger bereit!' };
+    return { key: 'ah-play-' + A.round, mine: false, text: '🏒 Schläger ziehen! ' + A.score[0] + ' : ' + A.score[1] };
   }
   return null;
 }

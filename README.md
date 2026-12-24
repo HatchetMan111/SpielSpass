@@ -1,7 +1,8 @@
 # PartyPlay 🎮 – lokale TV + Handy Partyspiele
 
 TV als Host, Handys als Controller – **komplett im privaten Netzwerk, keine Cloud**.
-Spiele (13, alle auch ohne TV spielbar; 12 davon komplett offline): **Quiz**, **Zeitvideo** (YouTube-Videos zeitlich einordnen, holt die Clips per offiziellem Embed aus dem Internet),
+Spiele (14, alle auch ohne TV spielbar; 13 davon komplett offline): **Quiz**, **Zeitvideo** (YouTube-Videos zeitlich einordnen, holt die Clips per offiziellem Embed aus dem Internet),
+**Airhockey** (2 Teams, TV-Spielfeld + Handy-Schläger, 2–12),
 **Schach** (Brett antippen),
 **Farbrausch** (Farb-Kartenspiel, 2–6), **Stadt-Land-Fluss** (2–8, Timer + TV-Kontrolle), **Bingo** (2–12),
 **Vier in einer Reihe** (2), **Dorf & Wölfe** (4–12, geheime Rollen), **Geheimworte** (4+, 2 Teams + Chefs mit Geheim-Schlüssel),
@@ -94,6 +95,35 @@ in `content/example-videos.json`).
 > urheberrechtlich geschützt (Bundesliga-Tore: DFL): für private Runden per Embed okay, öffentliche/gewerbliche
 > Veranstaltungen brauchen eine Lizenz. Keine Marken „GOALSTAR“/„Bundesliga“ in der App. Videos können bei
 > YouTube verschwinden oder Embed sperren → Fehlerhinweis im Player, Host kann die Runde überspringen.
+
+## Airhockey 🏒 (TV-Spielfeld + Handy-Schläger, v0.10.0)
+
+Klassisches Airhockey als eigenes TV+Handy-Spiel: Der TV zeigt die Spielfläche (Canvas, 200 × 100 Rink-Einheiten),
+jedes Handy ist ein Schläger. Zwei Teams – **🔴 Rot** (linkes Tor) und **🔵 Blau** (rechtes Tor) –, 2–12 Spieler,
+jeder mit eigenem Schläger.
+
+**Ablauf:** 1. Am Handy **Team wählen** (🔴 Rot / 🔵 Blau); wer keins wählt, wird beim Start automatisch
+ausbalanciert. 2. „Spiel starten“ (TV oder Handy) → 3-2-1-Countdown, dann fällt der Puck in der Mitte.
+3. Auf dem Handy-Feld den Finger ziehen: das Quadrat ist deine eigene Hälfte, dein Tor ist unten; der Schläger
+folgt dem Finger (Server begrenzt ihn auf deine Hälfte). 4. **Erster auf 7 Tore** gewinnt (Ziel per
+`ah:start { target }` anpassbar, 1–15). Nach jedem Tor: kurze Pause, Positionen zurück, neuer Countdown.
+
+**Technik:** Server-autoritative Physik mit **50 Hz Tick** (`AH_TICK_MS = 20 ms`, 2 Substeps), Bandenreflexion,
+Schläger-Impuls (max. 290 E/s, Puck max. 360 E/s, nach Kontakt min. 55 E/s), Toröffnung y 32–68, Anti-Stuck-Nudge.
+Der Server schickt 50×/s einen kompakten `ah`-Snapshot (Puck, Schläger, Score, Phase, Countdown); nur die
+Airhockey-Bühne/der Controller hängt am `AhLiveContext`, der Rest der TV-/Handy-Seite rendert nicht mit.
+Team-/Sitzwechsel, Start und Phasenwechsel laufen als normaler `state`-Broadcast.
+
+**Events:** `ah:seat { team: 'L'|'R' }`, `ah:start { target? }`, `ah:move { x, y }` (Rink-Koordinaten 0–200 / 0–100).
+Phasen: `lobby` → `count` → `play` → `goal` → (`count` …) → `done`. Kein WebRTC, kein Internet – läuft komplett im LXC.
+Tests: `test/airhockey.js` (Physik-Einheiten + Socket-E2E inkl. Teams, Start, Snapshots, Clamp, Tor/Sieg, Reconnect).
+
+## Neu in v0.10.0 (Airhockey)
+
+- **Neues Spiel `ah`:** TV zeigt die Rink-Canvas (Banden, Mittellinie, Tore, Schläger mit Avataren, Puck), Handys werden zu Schlägern (Finger-Pad = eigene Hälfte, eigenes Tor unten).
+- **2 Teams (🔴 Rot links / 🔵 Blau rechts)**, 2–12 Spieler; unzugeordnete Spieler werden beim Start ausbalanciert, Schläger serverseitig auf die eigene Hälfte begrenzt.
+- **Server-Physik mit 50 Hz:** Banden, Schläger-Impuls, Anti-Stuck-Nudge, Tor-Erkennung, 3-2-1-Countdown, Tor-Pause, erster auf 7 Tore (Ziel per `ah:start` anpassbar).
+- **Live-Snapshots (`ah`) + `AhLiveContext`:** kein 50-Hz-Re-Render der ganzen UI; Tests `test/airhockey.js`, Render-Fixtures & E2E-Render um Airhockey erweitert.
 
 ## Neu in v0.9.1 (Umbenennung in Zeitvideo)
 
@@ -199,9 +229,9 @@ server.js            # Express + Socket.IO, Räume, alle Spiele-Engines (Quiz/Ze
 server/content.js    # Zeitvideo: YouTube-Links + Ankerkarten (JSON-Store, oEmbed, Validierung, Beispiele)
 content/             # demo-videos.json (5 Beispiele aktiv + 10 Fußball-Demos inaktiv), example-videos.json (5 freie Beispiele)
 data/                # NICHT im Git: videos.json (im LXC unter /opt/partyplay/data)
-client/              # React 18 + Vite: index/tv/play/admin (Multi-Page), 13 Spiel-Ansichten je Seite
+client/              # React 18 + Vite: index/tv/play/admin (Multi-Page), 14 Spiel-Ansichten je Seite
 dist/                # committed Build-Output – der Server liefert dist/ aus, kein Node-Build im CT nötig
-test/                # render-smoke (Fixtures), timeline (tl-Socket/API-E2E), e2e-render (echte Server-States ×React), gameplay-full (Vollspiele)
+test/                # render-smoke (Fixtures), timeline (tl-Socket/API-E2E), airhockey (Physik+Socket-E2E), e2e-render (echte Server-States ×React), gameplay-full (Vollspiele)
 partyplay.service    # systemd-Unit
 install/partyplay.sh # Proxmox LXC Install-Script
 ```
@@ -211,17 +241,18 @@ install/partyplay.sh # Proxmox LXC Install-Script
 ```bash
 npm install && npm install --prefix client   # Dev-Abhängigkeiten
 npm run build         # Vite-Build → dist/
-npm test              # Render-Fixtures + Zeitvideo-Tests + E2E-Render + Vollspiel-Tests
+npm test              # Render-Fixtures + Zeitvideo-Tests + Airhockey-Tests + E2E-Render + Vollspiel-Tests
 npm start             # Server auf :8080
 ```
 
-Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbrausch v1 ohne Stapeln. Bluff v1 Fixed-Limit ohne Erhöhen/Seite-Pots. Die 12 klassischen Spiele laufen offline (keine CDN/Fonts, keine Markennamen); nur Zeitvideo bindet YouTube per offiziellem Player ein.
+Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbrausch v1 ohne Stapeln. Bluff v1 Fixed-Limit ohne Erhöhen/Seite-Pots. Die 13 klassischen Spiele laufen offline (keine CDN/Fonts, keine Markennamen); nur Zeitvideo bindet YouTube per offiziellem Player ein.
 
 ## Roadmap (geplant)
 
 | Spiel | Spieler | Aufwand | Status |
 |---|---|---|---|
 | Zeitvideo (YouTube-Videos zeitlich einordnen) | 1+ | mittel | ✅ v0.9.0 |
+| Airhockey (TV-Spielfeld, Handy-Schläger, 2 Teams) | 2–12 | mittel | ✅ v0.10.0 |
 | Stadt-Land-Fluss (Timer + TV-Kontrolle) | 2–8 | klein | ✅ v0.3.0 |
 | Bingo (TV zieht, Handy-Karten auto) | 2–12 | klein | ✅ v0.3.0 |
 | Vier in einer Reihe | 2 | klein | ✅ v0.3.0 |
