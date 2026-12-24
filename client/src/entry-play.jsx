@@ -108,6 +108,8 @@ function PlayApp() {
   useSockEvent(sock.current, 'mword', w => setPriv(p => ({ ...p, mword: w })));
   useSockEvent(sock.current, 'vcard', c => setPriv(p => ({ ...p, vcard: c })));
   useSockEvent(sock.current, 'tl:you', d => setPriv(p => ({ ...p, tl: d })));
+  useSockEvent(sock.current, 'sea:you', d => setPriv(p => ({ ...p, sea: d })));
+  useSockEvent(sock.current, 'mole:you', d => setPriv(p => ({ ...p, mole: d })));
 
   // Private Spieldaten (Hände, Rollen, Karten …) nachladen – der Server pusht sie nur auf Anfrage.
   // Ohne diesen Effekt blieben Wolf-Rollen, Geheimworte-Schlüssel, Bluff-Hände usw. leer.
@@ -116,6 +118,7 @@ function PlayApp() {
     const ev = ({
       fr: 'fr:hand', bingo: 'bingo:card', wolf: 'wolf:role', gw: 'gw:key',
       bluff: 'bluff:hand', mr: 'mr:word', wv: 'wv:card',
+      sea: 'sea:mine', mole: 'mole:mine',
     })[state.game];
     if (ev) sock.current.emit(ev);
   }, [state]);

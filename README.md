@@ -1,8 +1,10 @@
 # PartyPlay 🎮 – lokale TV + Handy Partyspiele
 
 TV als Host, Handys als Controller – **komplett im privaten Netzwerk, keine Cloud**.
-Spiele (14, alle auch ohne TV spielbar; 13 davon komplett offline): **Quiz**, **Zeitvideo** (YouTube-Videos zeitlich einordnen, holt die Clips per offiziellem Embed aus dem Internet),
+Spiele (18, alle auch ohne TV spielbar; 17 davon komplett offline): **Quiz**, **Zeitvideo** (YouTube-Videos zeitlich einordnen, holt die Clips per offiziellem Embed aus dem Internet),
 **Airhockey** (2 Teams, TV-Spielfeld + Handy-Schläger, 2–12),
+**Heiße Kartoffel** (2–12, Weitergeben bevor die Lunte brennt), **Kreuz & Kreis** (Drei in einer Reihe, 2),
+**Flottenjagd** (Schiffe versenken 8×8, 2), **Maulwurf-Alarm** (1–12, 30 s Reaktions-Klopfen),
 **Schach** (Brett antippen),
 **Farbrausch** (Farb-Kartenspiel, 2–6), **Stadt-Land-Fluss** (2–8, Timer + TV-Kontrolle), **Bingo** (2–12),
 **Vier in einer Reihe** (2), **Dorf & Wölfe** (4–12, geheime Rollen), **Geheimworte** (4+, 2 Teams + Chefs mit Geheim-Schlüssel),
@@ -118,6 +120,71 @@ Team-/Sitzwechsel, Start und Phasenwechsel laufen als normaler `state`-Broadcast
 Phasen: `lobby` → `count` → `play` → `goal` → (`count` …) → `done`. Kein WebRTC, kein Internet – läuft komplett im LXC.
 Tests: `test/airhockey.js` (Physik-Einheiten + Socket-E2E inkl. Teams, Start, Snapshots, Clamp, Tor/Sieg, Reconnect).
 
+## Heiße Kartoffel 🥔 (2–12, v0.11.0)
+
+Ein Glücks-/Reaktionsspiel: Eine tickende Kartoffel wandert reihum. Wer sie hält, wenn die Lunte brennt (💥),
+fliegt raus – weiter geht's mit einer neuen, zufällig langen Lunte, bis nur noch eine Person übrig ist.
+
+**Ablauf:** 1. „Spiel starten“ (TV oder Handy) – ab 2 Mitspielern. Der Server wählt eine Startperson und eine
+zufällige Lunte (8–16 s, nicht sichtbar – nur die tickende Kartoffel-Animation). 2. Wer die Kartoffel hat, sieht
+am Handy alle übrigen Spieler:innen als große Buttons und tippt auf ein Ziel, um weiterzugeben (550 ms
+Weitergabe-Sperre pro Empfang). 3. Läuft die Lunte ab, explodiert die Kartoffel: 2,2 s 💥-Pause, dann nächste
+Runde mit allen Übrigen. 4. Bei nur noch einer Person: Sieg mit Konfetti. Ohne TV geht's genauso – die
+Steuerung ist auf jedem Handy.
+
+**Technik/Events:** `hot:start`, `hot:pass { target }`; Server-Timer für Lunte/Auflösung, Weitergabe nur an
+lebende, online Spieler:innen. Verliert der Halter die Verbindung, wandert die Kartoffel automatisch weiter;
+scheidet jemand endgültig aus (Kick/10-Min-Aufräumen), gewinnt bei ≤1 Übrigem sofort die letzte Person.
+Tests: `test/partygames.js`.
+
+## Kreuz & Kreis ❌⭕ (Tic-Tac-Toe, 2, v0.11.0)
+
+Klassisches Drei-in-einer-Reihe auf 3×3 – ohne Markennamen. TV zeigt das große Brett, beide Spieler:innen
+tippen am Handy auf ein freies Feld. X beginnt; wer zuerst drei in einer Reihe (waagerecht, senkrecht oder
+diagonal) hat, gewinnt die Runde. Die Serie läuft weiter: Nach „Neue Runde“ wechselt die Startseite (X/O),
+die Siege bleiben stehen; Unentschieden zählen separat. Sitze werden am Handy gewählt (X/O), Zuschauer
+können nicht ziehen.
+
+**Events:** `ttt:seat { mark: 'X'|'O' }`, `ttt:move { cell: 0..8 }`, `ttt:reset`. Tests: `test/partygames.js`.
+
+## Flottenjagd 🚢 (Schiffe versenken, 2, v0.11.0)
+
+Klassische Schiffe-versenken-Partie auf 8×8 für zwei Spieler:innen (Seite 🅰/🅱): Jeder setzt fünf Schiffe
+(Längen 4, 3, 3, 2, 1 = 13 Felder) – waagerecht oder senkrecht, ohne Überlappung. Am Handy wählt man ein Schiff,
+dreht die Ausrichtung oder lässt sich die Flotte per „🎲 Zufällig“ setzen; die eigene Flotte bleibt privat
+(der Server schickt sie nur an die eigene Seite). Sind beide fertig, wird abwechselnd geschossen: Treffer =
+gleich nochmal schießen, Wasser = Gegner ist dran. Ein versenktes Schiff wird als 🔥 markiert und seine Felder
+werden sichtbar; wer zuerst alle 5 gegnerischen Schiffe versenkt, gewinnt. Der TV zeigt beide öffentlichen
+Schuss-Karten (ohne geheime Flotten), Treffer/Wasser, verbleibende Schiffe und den Zug.
+
+**Events:** `sea:seat { side }`, `sea:fleet { ships }` (Validierung: 5 gerade Schiffe 4/3/3/2/1, im Feld, ohne
+Überlappung), `sea:random`, `sea:shoot { cell }` (0–63), `sea:mine` → privates `sea:you`, `sea:reset`.
+Tests: `test/partygames.js` (inkl. kompletter Partie bis Sieg und Privatsphäre-Check).
+
+## Maulwurf-Alarm 🔨 (1–12, v0.11.0)
+
+30 Sekunden schnelle Hände: Jede:r Spieler:in bekommt am Handy ein eigenes 3×3-Lochfeld, aus dem zufällig
+Maulwürfe (🐹) auftauchen und nach kurzer Zeit wieder verschwinden. Antippen = +1 Punkt (nur solange der
+Maulwurf wirklich da ist – der Server prüft die Standzeit). Jede:r spielt gleichzeitig auf dem eigenen Feld,
+der TV zeigt die Rangliste mit Punkten, Countdown und am Ende die Sieger:innen (bei Gleichstand mehrere).
+Mit 1–12 Mitspieler:innen; wer mitten in der Runde dazukommt, schaut zu und ist beim nächsten Start dabei.
+
+**Technik/Events:** `mole:start`, `mole:whack { hole }`, `mole:mine`; privater Live-Snapshot `mole:you`
+(aktive Löcher + Restzeit) alle ~100 ms pro Spieler:in, Server-Tick spawnt/entfernt Maulwürfe. Timings per
+Env (`MOLE_MS`, `MOLE_SPAWN_MS`, `MOLE_LIFE_MS`, `MOLE_TICK_MS`) für Tests kürzbar. Tests: `test/partygames.js`.
+
+## Neu in v0.11.0 (4 neue Spiele – eigene Umsetzung nach bekannten Klassikern)
+
+- **Heiße Kartoffel (`hot`)** – 2–12, Lunte 8–16 s, Weitergeben per Tipp, 550 ms Sperre, Ausscheiden bei 💥, letzte Person gewinnt.
+- **Kreuz & Kreis (`ttt`)** – Tic-Tac-Toe 3×3, Serie mit wechselnder Startseite und Unentschieden-Zähler.
+- **Flottenjagd (`sea`)** – Schiffe versenken 8×8, fünf Schiffe (4,3,3,2,1), private Flotten, Treffer = nochmal, TV-Karten.
+- **Maulwurf-Alarm (`mole`)** – 1–12, 30 s Reaktions-Klopfen auf eigenem 3×3-Feld, Live-Snapshots, Rangliste auf dem TV.
+- **Urheberfreundlich:** Die vier Spiele sind Ideen bekannter Partyspiele/Klassiker (u. a. von der Spieleliste von
+  bigboard.games inspiriert), aber **komplett neu und eigenständig implementiert** – kein fremder Code, keine
+  kopierten Assets/Texte, keine Markennamen; alle Regeln, Namen, Sounds/Emojis und Oberflächen stammen aus diesem Repo.
+- **Tests:** Neues `test/partygames.js` (Socket-E2E für alle vier inkl. Validierung, Reconnect, Komplettpartien);
+  Render-Fixtures & E2E-Render um die vier Spiele erweitert; `npm test` deckt jetzt 18 Spiele ab.
+
 ## Neu in v0.10.0 (Airhockey)
 
 - **Neues Spiel `ah`:** TV zeigt die Rink-Canvas (Banden, Mittellinie, Tore, Schläger mit Avataren, Puck), Handys werden zu Schlägern (Finger-Pad = eigene Hälfte, eigenes Tor unten).
@@ -229,9 +296,9 @@ server.js            # Express + Socket.IO, Räume, alle Spiele-Engines (Quiz/Ze
 server/content.js    # Zeitvideo: YouTube-Links + Ankerkarten (JSON-Store, oEmbed, Validierung, Beispiele)
 content/             # demo-videos.json (5 Beispiele aktiv + 10 Fußball-Demos inaktiv), example-videos.json (5 freie Beispiele)
 data/                # NICHT im Git: videos.json (im LXC unter /opt/partyplay/data)
-client/              # React 18 + Vite: index/tv/play/admin (Multi-Page), 14 Spiel-Ansichten je Seite
+client/              # React 18 + Vite: index/tv/play/admin (Multi-Page), 18 Spiel-Ansichten je Seite
 dist/                # committed Build-Output – der Server liefert dist/ aus, kein Node-Build im CT nötig
-test/                # render-smoke (Fixtures), timeline (tl-Socket/API-E2E), airhockey (Physik+Socket-E2E), e2e-render (echte Server-States ×React), gameplay-full (Vollspiele)
+test/                # render-smoke (Fixtures), timeline (tl-Socket/API-E2E), airhockey (Physik+Socket-E2E), partygames (hot/ttt/sea/mole), e2e-render (echte Server-States ×React), gameplay-full (Vollspiele)
 partyplay.service    # systemd-Unit
 install/partyplay.sh # Proxmox LXC Install-Script
 ```
@@ -241,11 +308,11 @@ install/partyplay.sh # Proxmox LXC Install-Script
 ```bash
 npm install && npm install --prefix client   # Dev-Abhängigkeiten
 npm run build         # Vite-Build → dist/
-npm test              # Render-Fixtures + Zeitvideo-Tests + Airhockey-Tests + E2E-Render + Vollspiel-Tests
+npm test              # Render-Fixtures + Zeitvideo-Tests + Airhockey-Tests + Partyspiele-Tests + E2E-Render + Vollspiel-Tests
 npm start             # Server auf :8080
 ```
 
-Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbrausch v1 ohne Stapeln. Bluff v1 Fixed-Limit ohne Erhöhen/Seite-Pots. Die 13 klassischen Spiele laufen offline (keine CDN/Fonts, keine Markennamen); nur Zeitvideo bindet YouTube per offiziellem Player ein.
+Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbrausch v1 ohne Stapeln. Bluff v1 Fixed-Limit ohne Erhöhen/Seite-Pots. Die 17 klassischen Spiele laufen offline (keine CDN/Fonts, keine Markennamen); nur Zeitvideo bindet YouTube per offiziellem Player ein.
 
 ## Roadmap (geplant)
 
@@ -253,6 +320,10 @@ Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbra
 |---|---|---|---|
 | Zeitvideo (YouTube-Videos zeitlich einordnen) | 1+ | mittel | ✅ v0.9.0 |
 | Airhockey (TV-Spielfeld, Handy-Schläger, 2 Teams) | 2–12 | mittel | ✅ v0.10.0 |
+| Heiße Kartoffel (Weitergeben, bevor die Lunte brennt) | 2–12 | klein | ✅ v0.11.0 |
+| Kreuz & Kreis (Tic-Tac-Toe, 3×3, Serie) | 2 | klein | ✅ v0.11.0 |
+| Flottenjagd (Schiffe versenken, 8×8) | 2 | mittel | ✅ v0.11.0 |
+| Maulwurf-Alarm (30 s Reaktions-Klopfen) | 1–12 | mittel | ✅ v0.11.0 |
 | Stadt-Land-Fluss (Timer + TV-Kontrolle) | 2–8 | klein | ✅ v0.3.0 |
 | Bingo (TV zieht, Handy-Karten auto) | 2–12 | klein | ✅ v0.3.0 |
 | Vier in einer Reihe | 2 | klein | ✅ v0.3.0 |
@@ -263,7 +334,6 @@ Hinweise: Schach v1 ohne Rochade/En-passant (Bauern-Umwandlung → Dame). Farbra
 | Würfelglück (Kniffel-Blatt + Bonus) | 1–6 | mittel | ✅ v0.5.0 |
 | Wortverbot (151 Karten, 60 s) | 4+ | mittel | ✅ v0.5.0 |
 | Buzzer-Quiz (Reaktion) | 2–8 | klein | geplant |
-| Schiffe versenken | 2 | mittel | Idee |
 | Montagsmaler-Extra / Stille Post | 3–8 | groß | Idee |
 
 Hinweis zu Namen: bewusst keine Markennamen (kein UNO®, kein Tabu®, kein Connect 4) – eigene Bezeichnungen, eigene Fragen/Karten.

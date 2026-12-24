@@ -125,7 +125,60 @@ const ahStates = [
   { ...base, game: 'ah', ah: { ...ahBase, round: 2, teams: { L: [], R: ['p2'] } } }, // Zuschauer ohne Team
 ];
 
-const all = [...quizStates, ...chessStates, ...frStates, ...slfStates, ...bingoStates, ...vierStates, ...wolfStates, ...gwStates, ...bluffStates, ...mrStates, ...wgStates, ...wvStates, ...tlStates, ...ahStates];
+const hotAlive = [
+  { id: 'sock1', name: 'Ich', avatar: '🦊', online: true },
+  { id: 'p2', name: 'Zwei', avatar: '🐼', online: true },
+];
+const hotStates = [
+  { ...base, game: 'hot', hot: null },
+  { ...base, game: 'hot', hot: { phase: 'lobby', round: 0, passes: 0, alive: [], holderId: null, holder: null, boomId: null, boomName: null, winnerId: null, winner: null } },
+  { ...base, game: 'hot', hot: { phase: 'play', round: 1, passes: 0, alive: hotAlive, holderId: 'sock1', holder: 'Ich', boomId: null, boomName: null, winnerId: null, winner: null } },
+  { ...base, game: 'hot', hot: { phase: 'play', round: 1, passes: 3, alive: hotAlive, holderId: 'p2', holder: 'Zwei', boomId: null, boomName: null, winnerId: null, winner: null } },
+  { ...base, game: 'hot', hot: { phase: 'boom', round: 1, passes: 1, alive: [hotAlive[1]], holderId: null, holder: null, boomId: 'sock1', boomName: 'Ich', winnerId: null, winner: null } },
+  { ...base, game: 'hot', hot: { phase: 'done', round: 2, passes: 0, alive: [hotAlive[1]], holderId: null, holder: null, boomId: null, boomName: null, winnerId: 'p2', winner: 'Zwei' } },
+];
+const tttBoard = (moves) => { const b = Array(9).fill(null); for (const [i, m] of Object.entries(moves || {})) b[i] = m; return b; };
+const tttStates = [
+  { ...base, game: 'ttt', ttt: null },
+  { ...base, game: 'ttt', ttt: { board: tttBoard(), turn: 'X', xId: null, yId: null, x: null, y: null, xOnline: true, yOnline: true, winner: null, wins: { X: 0, O: 0, draw: 0 }, round: 1 } },
+  { ...base, game: 'ttt', ttt: { board: tttBoard({ 0: 'X', 4: 'O', 1: 'X' }), turn: 'O', xId: 'sock1', yId: 'p2', x: 'Ich', y: 'Zwei', xOnline: true, yOnline: false, winner: null, wins: { X: 1, O: 0, draw: 0 }, round: 2 } },
+  { ...base, game: 'ttt', ttt: { board: tttBoard({ 0: 'X', 1: 'X', 2: 'X', 3: 'O', 4: 'O' }), turn: 'X', xId: 'sock1', yId: 'p2', x: 'Ich', y: 'Zwei', xOnline: true, yOnline: true, winner: 'X', wins: { X: 1, O: 0, draw: 0 }, round: 1 } },
+  { ...base, game: 'ttt', ttt: { board: tttBoard({ 0: 'X', 1: 'O', 2: 'X', 3: 'X', 4: 'O', 5: 'O', 6: 'O', 7: 'X', 8: 'X' }), turn: 'X', xId: 'sock1', yId: 'p2', x: 'Ich', y: 'Zwei', xOnline: true, yOnline: true, winner: 'draw', wins: { X: 1, O: 1, draw: 1 }, round: 3 } },
+];
+const seaSide = (id, name, ready, shipsLeft, sunk) => ({ id, name, avatar: '🙂', online: true, ready, shipsLeft, sunk });
+const seaStates = [
+  { ...base, game: 'sea', sea: null },
+  { ...base, game: 'sea', sea: { phase: 'lobby', round: 0, turn: null, a: seaSide(null, null, false, 5, []), b: seaSide(null, null, false, 5, []), aId: null, bId: null, shotsAt: { A: {}, B: {} }, winner: null, winnerId: null, lastShot: null } },
+  { ...base, game: 'sea', sea: { phase: 'place', round: 1, turn: null, a: seaSide('sock1', 'Ich', true, 5, []), b: seaSide('p2', 'Zwei', false, 5, []), aId: 'sock1', bId: 'p2', shotsAt: { A: {}, B: {} }, winner: null, winnerId: null, lastShot: null } },
+  { ...base, game: 'sea', sea: { phase: 'play', round: 1, turn: 'A', a: seaSide('sock1', 'Ich', true, 4, [0, 1, 2, 3]), b: seaSide('p2', 'Zwei', true, 5, []), aId: 'sock1', bId: 'p2', shotsAt: { A: { 0: 'miss', 8: 'hit' }, B: { 16: 'hit', 24: 'miss' } }, winner: null, winnerId: null, lastShot: { by: 'A', cell: 16, hit: true, sunk: false } } },
+  { ...base, game: 'sea', sea: { phase: 'done', round: 1, turn: null, a: seaSide('sock1', 'Ich', true, 0, []), b: seaSide('p2', 'Zwei', true, 0, [16, 17, 18]), aId: 'sock1', bId: 'p2', shotsAt: { A: { 0: 'miss' }, B: { 16: 'hit', 17: 'hit', 18: 'hit' } }, winner: 'A', winnerId: 'sock1', lastShot: { by: 'A', cell: 18, hit: true, sunk: true } } },
+];
+const molePlayers = [
+  { id: 'sock1', name: 'Ich', avatar: '🦊', online: true, score: 5 },
+  { id: 'p2', name: 'Zwei', avatar: '🐼', online: false, score: 0 },
+];
+const moleStates = [
+  { ...base, game: 'mole', mole: null },
+  { ...base, game: 'mole', mole: { phase: 'lobby', round: 0, endsAt: null, players: [], winners: [] } },
+  { ...base, game: 'mole', mole: { phase: 'play', round: 1, endsAt: Date.now() + 20000, players: molePlayers, winners: [] } },
+  { ...base, game: 'mole', mole: { phase: 'done', round: 1, endsAt: null, players: molePlayers, winners: [{ id: 'sock1', name: 'Ich' }] } },
+  { ...base, game: 'mole', mole: { phase: 'done', round: 2, endsAt: null, players: molePlayers.map(p => ({ ...p, score: 0 })), winners: [] } },
+];
+
+const all = [...quizStates, ...chessStates, ...frStates, ...slfStates, ...bingoStates, ...vierStates, ...wolfStates, ...gwStates, ...bluffStates, ...mrStates, ...wgStates, ...wvStates, ...tlStates, ...ahStates, ...hotStates, ...tttStates, ...seaStates, ...moleStates];
 run(all, 'SMOKE');
+// Private Daten (Flottenjagd/Maulwurf) zusätzlich mit gefüllten priv-Daten rendern
+{
+  n++;
+  try {
+    const seaSt = { ...base, game: 'sea', sea: seaStates[3].sea };
+    const outSea = renderPlay(seaSt, 'sock1', { priv: { sea: { round: 1, side: 'A', phase: 'play', ready: true, fleet: [[0, 1, 2, 3], [16, 17, 18], [24, 25, 26], [40, 41], [63]], shotsAtMe: { 0: 'miss', 8: 'hit' }, shotsAtOpp: { 16: 'hit', 24: 'miss' }, mySunk: [], oppSunk: [], shipsTotal: 5 } } });
+    const moleSt = { ...base, game: 'mole', mole: moleStates[2].mole };
+    const outMole = renderPlay(moleSt, 'sock1', { priv: { mole: { round: 1, phase: 'play', moles: [{ hole: 4, ttl: 500 }], score: 5, endsAt: Date.now() + 20000 } } });
+    for (const [out, kind] of [[outSea, 'SEA-PRIV'], [outMole, 'MOLE-PRIV']]) {
+      if (BAD.test(out)) { console.log('RENDER-MIST', kind, (out.match(/.{0,60}(undefined|NaN|\[object Object\]).{0,30}/) || ['?'])[0]); fail++; }
+    }
+  } catch (e) { console.log('RENDER-CRASH PRIV', e.message); fail++; }
+}
 console.log(fail ? `FAIL: ${fail}/${n}` : `OK: ${n * 2} Render-Pfade (TV + Handy) sauber`);
 process.exit(fail ? 1 : 0);

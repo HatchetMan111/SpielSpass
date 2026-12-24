@@ -1,6 +1,6 @@
 'use strict';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { AVATARS, FR_COLORS, FR_LABEL, PIECES_W, PIECES_B, WG_CATS, MR_COLORS } from '../lib.js';
+import { AVATARS, FR_COLORS, FR_LABEL, PIECES_W, PIECES_B, WG_CATS, MR_COLORS, SEA_SHIPS, SEA_N } from '../lib.js';
 import { useNow } from '../hooks.js';
 import { Card, Btn, PCard, PicCanvas } from '../ui.jsx';
 import { YtPlayer } from '../yt.jsx';
@@ -716,6 +716,353 @@ function AhPad({ a, myId, myTeam, emit, players }) {
       })}
       {pd <= 100 && <div className="ahpuck" style={{ left: Math.max(0, Math.min(100, puck[1])) + '%', top: (100 - Math.max(0, pd)) + '%' }} />}
     </div>
+  );
+}
+
+// ---------- Heiße Kartoffel ----------
+export function HotCtrl({ st, state, myId, emit, toast }) {
+  if (!st) return <Card>Heiße Kartoffel bereit – „Spiel starten“ unten antippen.</Card>;
+  const alive = st.alive || [];
+  const others = alive.filter(a => a.id !== myId);
+  if (st.phase === 'lobby') {
+    return (
+      <Card>
+        <h2>🥔 Heiße Kartoffel</h2>
+        <p className="muted center">Mind. 2 Spieler · Start unten in der Spielsteuerung. Wer die Kartoffel bei 💥 hält, fliegt raus.</p>
+      </Card>
+    );
+  }
+  if (st.phase === 'boom') {
+    return (
+      <Card>
+        <div className="tv-big">💥 {(st.boomName || 'Jemand')} ist explodiert!</div>
+        <p className="muted center">{st.boomId === myId ? 'Autsch – du warst es. Die nächste Runde kommt gleich…' : 'Glück gehabt – die nächste Runde kommt gleich…'}</p>
+      </Card>
+    );
+  }
+  if (st.phase === 'done') {
+    return <Card><div className="tv-big">{st.winner ? '🏆 ' + st.winner + ' gewinnt!' : '🏁 Runde beendet!'}</div></Card>;
+  }
+  if (st.holderId === myId) {
+    return (
+      <Card>
+        <div className="hot-phone mine">
+          <div className="hot-phone-emoji">🔥🥔</div>
+          <h2>DU hast die Kartoffel!</h2>
+          <p className="muted center">Tippe auf jemanden, um sie weiterzugeben – schnell!</p>
+        </div>
+        <div className="hot-targets">
+          {others.map(a => (
+            <button key={a.id} type="button" className="hot-target" disabled={a.online === false}
+              onClick={() => emit('hot:pass', { target: a.id }, r => { if (r && !r.ok) toast(r.err || 'Geht gerade nicht'); })}>
+              <span className="hot-tava">{a.avatar || '🙂'}</span>
+              <span>{a.name}</span>
+              <span className="muted">{a.online === false ? 'offline' : 'Weitergeben →'}</span>
+            </button>
+          ))}
+          {!others.length && <span className="muted center">Niemand mehr da – gleich explodiert sie?</span>}
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <div className="hot-phone">
+        <div className="hot-phone-emoji">🥔</div>
+        <h2>Die Kartoffel ist bei {st.holder || '…'}</h2>
+        <p className="muted center">Warte ab, bis sie bei dir landet – dann schnell weitergeben!</p>
+      </div>
+      <div className="chips center">
+        {alive.map(a => (
+          <span key={a.id} className={'chip' + (a.id === st.holderId ? ' hot-chip' : '') + (a.online === false ? ' off' : '')}>
+            {a.avatar || '🙂'} {a.name}{a.id === st.holderId ? ' 🥔' : ''}
+          </span>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+// ---------- Kreuz & Kreis ----------
+export function TttCtrl({ st, myId, emit, toast }) {
+  if (!st) return <Card>Warte auf TV…</Card>;
+  const myMark = st.xId === myId ? 'X' : st.yId === myId ? 'O' : null;
+  const b = st.board || [];
+  return (
+    <Card>
+      <h2>❌⭕ Kreuz &amp; Kreis</h2>
+      <div className="row">
+        <Btn kind={myMark === 'X' ? 'primary' : 'alt'} onClick={() => emit('ttt:seat', { mark: 'X' }, r => { if (r && !r.ok) toast(r.err || 'Fehler'); })}>
+          ❌ X {st.x || ''}{st.x && !st.xOnline ? ' (offline)' : ''}
+        </Btn>
+        <Btn kind={myMark === 'O' ? 'primary' : 'alt'} onClick={() => emit('ttt:seat', { mark: 'O' }, r => { if (r && !r.ok) toast(r.err || 'Fehler'); })}>
+          ⭕ O {st.y || ''}{st.y && !st.yOnline ? ' (offline)' : ''}
+        </Btn>
+      </div>
+      <div className="ttt-board small">
+        {Array.from({ length: 9 }, (_, i) => (
+          <button key={i} type="button"
+            className={'ttt-cell' + (b[i] === 'X' ? ' x' : b[i] === 'O' ? ' o' : '') + (!b[i] && !st.winner ? ' tap' : '')}
+            onClick={() => { if (!b[i] && !st.winner) emit('ttt:move', { cell: i }, r => { if (r && !r.ok) toast(r.err || 'Fehler'); }); }}>
+            {b[i] === 'X' ? '✕' : b[i] === 'O' ? '◯' : ''}
+          </button>
+        ))}
+      </div>
+      <div className="center muted">
+        Am Zug: {st.winner ? '–' : (st.turn === 'X' ? '❌ X' : '⭕ O')} · Serie ❌ {st.wins && st.wins.X || 0} : {st.wins && st.wins.O || 0} ⭕ · 🤝 {st.wins && st.wins.draw || 0}
+      </div>
+      {st.winner && <div className="tv-big">{st.winner === 'draw' ? '🤝 Unentschieden!' : '🏆 ' + (st.winner === 'X' ? '❌ X' : '⭕ O') + ' gewinnt die Runde!'}</div>}
+      {!myMark && !st.winner && <p className="muted center">Wähle X oder O – dann tippe ein freies Feld.</p>}
+      {myMark && !st.winner && st.turn !== myMark && <p className="muted center">Dein Zeichen: {myMark === 'X' ? '❌ X' : '⭕ O'} – warte auf den Zug.</p>}
+    </Card>
+  );
+}
+
+// ---------- Flottenjagd (Schiffe versenken) ----------
+function seaPlacementCells(start, len, horiz) {
+  const r = Math.floor(start / SEA_N), c = start % SEA_N, cells = [];
+  for (let i = 0; i < len; i++) {
+    const rr = horiz ? r : r + i, cc = horiz ? c + i : c;
+    if (rr >= SEA_N || cc >= SEA_N) return null;
+    cells.push(rr * SEA_N + cc);
+  }
+  return cells;
+}
+function seaRandomShipsClient() {
+  for (let tries = 0; tries < 300; tries++) {
+    const ships = [], used = new Set(); let ok = true;
+    for (const len of SEA_SHIPS) {
+      let placed = null;
+      for (let k = 0; k < 80 && !placed; k++) {
+        const cells = seaPlacementCells(Math.floor(Math.random() * 64), len, Math.random() < 0.5);
+        if (!cells || cells.some(n => used.has(n))) continue;
+        placed = cells;
+      }
+      if (!placed) { ok = false; break; }
+      placed.forEach(n => used.add(n)); ships.push(placed);
+    }
+    if (ok) return ships;
+  }
+  return [[0, 1, 2, 3], [16, 17, 18], [32, 33, 34], [48, 49], [63]];
+}
+function SeaGrid({ shots, sunkCells, fleet, onCell, editable }) {
+  const sunk = new Set(sunkCells || []);
+  const fleetCells = new Set();
+  for (const ship of fleet || []) for (const c of ship) fleetCells.add(c);
+  return (
+    <div className="sea-grid phone">
+      {Array.from({ length: SEA_N * SEA_N }, (_, i) => {
+        const v = (shots || {})[i];
+        const mine = fleetCells.has(i);
+        const cls = 'sea-cell' + (v === 'miss' ? ' miss' : '') + (v === 'hit' ? ' hit' : '') + (sunk.has(i) ? ' sunk' : '') + (mine ? ' mine' : '');
+        if (onCell) {
+          return <button key={i} type="button" className={cls + (editable ? ' tap' : '')} onClick={() => onCell(i)}>{v === 'miss' ? '•' : v === 'hit' ? (sunk.has(i) ? '🔥' : '💥') : (mine ? '▪' : '')}</button>;
+        }
+        return <div key={i} className={cls}>{v === 'miss' ? '•' : v === 'hit' ? (sunk.has(i) ? '🔥' : '💥') : (mine ? '▪' : '')}</div>;
+      })}
+    </div>
+  );
+}
+
+export function SeaCtrl({ st, myId, emit, sea, toast }) {
+  const [slots, setSlots] = useState([null, null, null, null, null]);
+  const [selSlot, setSelSlot] = useState(0);
+  const [orient, setOrient] = useState(true);
+  const roundKey = st ? ((st.round || 0) + ':' + st.phase + ':' + (st.aId || 'x') + ':' + (st.bId || 'y')) : 'none';
+  useEffect(() => { setSlots([null, null, null, null, null]); setSelSlot(0); setOrient(true); }, [roundKey]);
+  if (!st) return <Card>Flottenjagd bereit – unten „Neues Spiel“ antippen.</Card>;
+  const mySide = st.aId === myId ? 'A' : st.bId === myId ? 'B' : null;
+  const priv = sea && st.round && sea.round === st.round ? sea : null;
+
+  if (st.phase === 'lobby' || !mySide) {
+    return (
+      <Card>
+        <h2>🚢 Flottenjagd</h2>
+        <p className="muted center">2 Spieler · Schiffe versenken auf 8×8. Jeder setzt 5 Schiffe (4, 3, 3, 2, 1) und schießt abwechselnd. Treffer = nochmal schießen.</p>
+        {st.phase === 'lobby' && !mySide && (
+          <>
+            <div className="center muted">Wähle deine Seite:</div>
+            <div className="row">
+              <Btn kind="alt" onClick={() => emit('sea:seat', { side: 'A' }, r => { if (r && !r.ok) toast(r.err || 'Fehler'); })}>🅰 Seite A {st.a && st.a.name ? '(' + st.a.name + ')' : ''}</Btn>
+              <Btn kind="alt" onClick={() => emit('sea:seat', { side: 'B' }, r => { if (r && !r.ok) toast(r.err || 'Fehler'); })}>🅱 Seite B {st.b && st.b.name ? '(' + st.b.name + ')' : ''}</Btn>
+            </div>
+          </>
+        )}
+        {mySide && st.phase === 'lobby' && <p className="muted center">Warte, bis der Gegner eine Seite wählt…</p>}
+        {!mySide && st.phase !== 'lobby' && <p className="muted center">Du schaust zu – beim nächsten Spiel Seite wählen.</p>}
+      </Card>
+    );
+  }
+
+  const myInfo = mySide === 'A' ? st.a : st.b;
+  const oppSide = mySide === 'A' ? 'B' : 'A';
+  const oppInfo = oppSide === 'A' ? st.a : st.b;
+
+  if (st.phase === 'place') {
+    const allSet = slots.every(Boolean);
+    const serverReady = !!(myInfo && myInfo.ready);
+    if (serverReady) {
+      const fleet = (priv && priv.fleet) ? priv.fleet : slots.filter(Boolean);
+      return (
+        <Card>
+          <h2>🚢 Flottenjagd – {mySide === 'A' ? '🅰' : '🅱'}</h2>
+          <div className="tv-big ok">✅ Flotte bereit!</div>
+          <p className="muted center">Warte, bis der Gegner seine Flotte gesetzt hat…</p>
+          <SeaGrid shots={{}} fleet={fleet} />
+        </Card>
+      );
+    }
+    const ownerOf = i => slots.findIndex(cells => cells && cells.includes(i));
+    const placedSet = new Set(slots.filter(Boolean).flat());
+    const onOwnCell = i => {
+      const owner = ownerOf(i);
+      if (owner >= 0) {
+        const next = slots.slice(); next[owner] = null; setSlots(next); setSelSlot(owner); return;
+      }
+      let slot = selSlot;
+      if (slots[slot]) slot = slots.findIndex(c => !c);
+      if (slot < 0) { toast('Alle Schiffe sind schon gesetzt – tippe ein Schiff an, um es zu entfernen.'); return; }
+      const cells = seaPlacementCells(i, SEA_SHIPS[slot], orient);
+      if (!cells) return toast('Passt nicht – das Schiff würde über den Rand ragen.');
+      if (cells.some(c => placedSet.has(c))) return toast('Da liegt schon ein Schiff – bitte woanders setzen.');
+      const next = slots.slice(); next[slot] = cells; setSlots(next);
+      const nx = next.findIndex(c => !c); setSelSlot(nx < 0 ? slot : nx);
+    };
+    return (
+      <Card>
+        <h2>🚢 Flotte setzen – {mySide === 'A' ? '🅰' : '🅱'} <span className="muted">({slots.filter(Boolean).length}/5)</span></h2>
+        <p className="muted center">Schiff wählen, dann ein Feld antippen. Schiff antippen = entfernen.</p>
+        <div className="chips center">
+          {SEA_SHIPS.map((len, idx) => (
+            <button key={idx} type="button" className={'sea-ship-btn' + (selSlot === idx ? ' sel' : '') + (slots[idx] ? ' done' : '')}
+              onClick={() => setSelSlot(idx)}>
+              {'🚢'.repeat(1)} {len}er {slots[idx] ? '✓' : ''}
+            </button>
+          ))}
+        </div>
+        <div className="row">
+          <Btn kind="alt" onClick={() => setOrient(o => !o)}>↔/↕ {orient ? 'Waagerecht ↔' : 'Senkrecht ↕'}</Btn>
+          <Btn kind="alt" onClick={() => { setSlots(seaRandomShipsClient()); setSelSlot(0); }}>🎲 Zufällig</Btn>
+        </div>
+        <SeaGrid shots={{}} fleet={slots.filter(Boolean)} onCell={onOwnCell} editable />
+        {serverReady ? null : (
+          <Btn disabled={!allSet} onClick={() => {
+            if (!allSet) return;
+            emit('sea:fleet', { ships: slots.map(cells => ({ cells: cells || [] })) }, r => { if (!r || !r.ok) toast((r && r.err) || 'Fehler'); });
+          }}>{allSet ? '✅ Flotte abschicken' : 'Erst alle 5 Schiffe setzen'}</Btn>
+        )}
+      </Card>
+    );
+  }
+
+  // play / done
+  const myTurn = st.phase === 'play' && st.turn === mySide && !st.winner;
+  const shotsAtOpp = (st.shotsAt && st.shotsAt[oppSide]) || {};
+  const shotsAtMe = (st.shotsAt && st.shotsAt[mySide]) || {};
+  const myFleet = (priv && priv.fleet) || [];
+  const oppSunk = (oppInfo && oppInfo.sunk) || [];
+  const onTarget = i => {
+    if (!myTurn || shotsAtOpp[i] !== undefined) return;
+    emit('sea:shoot', { cell: i }, r => {
+      if (!r || !r.ok) { if (r && r.err) toast(r.err); return; }
+      toast(r.sunk ? '🔥 Schiff versenkt – nochmal!' : r.hit ? '💥 Treffer – nochmal!' : '💧 Wasser – Gegner ist dran');
+    });
+  };
+  const winnerName = st.winner ? ((st.winner === 'A' ? st.a : st.b) || {}).name : null;
+  return (
+    <Card>
+      <h2>🚢 Flottenjagd – {mySide === 'A' ? '🅰' : '🅱'} {myInfo && myInfo.name ? '(' + myInfo.name + ')' : ''}</h2>
+      {st.phase === 'done' ? (
+        <div className="tv-big">{st.winner === mySide ? '🏆 Gewonnen!' : '😢 Verloren – nochmal?'}</div>
+      ) : (
+        <div className={'turnb' + (myTurn ? ' me' : '')}>
+          {myTurn ? '🔔 DU bist dran – tippe aufs gegnerische Feld!' : '⏳ ' + ((oppInfo && oppInfo.name) || 'Gegner') + ' ist am Zug…'}
+        </div>
+      )}
+      {st.lastShot && (
+        <div className="center muted">
+          Letzter Schuss ({st.lastShot.by === 'A' ? '🅰' : '🅱'}): {st.lastShot.hit ? (st.lastShot.sunk ? '🔥 Schiff versenkt!' : '💥 Treffer!') : '💧 Wasser!'}
+        </div>
+      )}
+      <h3>🎯 Gegnerisches Feld – {oppInfo && oppInfo.name ? oppInfo.name : '–'} <span className="muted">(🚢 {oppInfo && oppInfo.shipsLeft !== undefined ? oppInfo.shipsLeft : '–'} übrig)</span></h3>
+      <SeaGrid shots={shotsAtOpp} sunkCells={oppSunk} onCell={onTarget} editable={myTurn} />
+      <h3>🛡️ Dein Feld</h3>
+      <SeaGrid shots={shotsAtMe} sunkCells={(priv && priv.mySunk) || []} fleet={myFleet} />
+      <p className="muted center">Treffer = nochmal schießen. Alle 5 Schiffe des Gegners versenken = Sieg!</p>
+      {st.phase === 'done' && <div className="muted center">{st.winner === 'A' ? '🅰 ' : '🅱 '}{winnerName || ''} gewinnt!</div>}
+    </Card>
+  );
+}
+
+// ---------- Maulwurf-Alarm ----------
+export function MoleCtrl({ st, myId, emit, mole, toast }) {
+  const [snap, setSnap] = useState(null);
+  const now = useNow(80);
+  useEffect(() => { if (mole) setSnap({ ...mole, at: Date.now() }); else setSnap(null); }, [mole]);
+  if (!st) return <Card>Maulwurf-Alarm bereit – „Spiel starten“ unten antippen.</Card>;
+  if (st.phase === 'lobby') {
+    return (
+      <Card>
+        <h2>🔨 Maulwurf-Alarm</h2>
+        <p className="muted center">30 Sekunden · Tippe die Maulwürfe, sobald sie auftauchen. Wer am meisten trifft, gewinnt!</p>
+      </Card>
+    );
+  }
+  const my = (st.players || []).find(p => p.id === myId);
+  const score = my ? (my.score || 0) : 0;
+  if (!my) {
+    if (st.phase === 'done') {
+      const names = (st.winners || []).map(w => w.name).join(', ');
+      return (
+        <Card>
+          <div className="tv-big">{names ? '🏆 ' + names + ' gewinnt!' : '🏁 Runde vorbei!'}</div>
+          <p className="muted center">Du warst nicht dabei – beim nächsten Start bist du es.</p>
+        </Card>
+      );
+    }
+    return <Card><h2>🔨 Maulwurf-Alarm</h2><p className="muted center">Runde läuft – du schaust zu. Beim nächsten Start bist du dabei!</p></Card>;
+  }
+  if (st.phase === 'done') {
+    const names = (st.winners || []).map(w => w.name).join(', ');
+    return (
+      <Card>
+        <div className="tv-big">Dein Ergebnis: {score} 🐹</div>
+        {names ? <div className="tv-big">🏆 {names} gewinnt!</div> : <div className="muted center">Niemand hat getroffen.</div>}
+      </Card>
+    );
+  }
+  const mySnap = snap && snap.round === st.round && snap.phase === 'play' ? snap : null;
+  const active = new Set();
+  if (mySnap) for (const m of mySnap.moles || []) if ((now - mySnap.at) < (m.ttl || 0)) active.add(m.hole);
+  return (
+    <Card>
+      <h2>🔨 Maulwurf-Alarm <CountdownInline endsAt={st.endsAt} /></h2>
+      <div className="center score-line">🐹 {score}</div>
+      <div className="mole-grid">
+        {Array.from({ length: 9 }, (_, i) => {
+          const up = active.has(i);
+          return (
+            <button key={i} type="button" className={'mole-hole' + (up ? ' up' : '')}
+              onPointerDown={e => {
+                e.preventDefault();
+                emit('mole:whack', { hole: i }, r => {
+                  if (r && !r.ok && up) toast(r.err || 'Daneben!');
+                });
+              }}>
+              {up ? '🐹' : ''}
+            </button>
+          );
+        })}
+      </div>
+      <p className="muted center">Tippe die Maulwürfe, sobald sie aus dem Loch kommen!</p>
+      <div className="chips center">
+        {(st.players || []).map(p => (
+          <span key={p.id} className={'chip' + (p.id === myId ? ' hot-chip' : '') + (p.online === false ? ' off' : '')}>
+            {p.avatar || '🙂'} {p.name}: {p.score || 0}
+          </span>
+        ))}
+      </div>
+    </Card>
   );
 }
 

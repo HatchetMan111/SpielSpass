@@ -5,6 +5,10 @@ export const GAMES = [
   { id: 'quiz', name: 'Quiz', icon: '❓', desc: 'Fragen + Punkte', min: 1 },
   { id: 'tl', name: 'Zeitvideo', icon: '🎬', desc: 'YouTube-Videos einordnen', min: 1 },
   { id: 'ah', name: 'Airhockey', icon: '🏒', desc: '2 Teams · Schläger ziehen', min: 2 },
+  { id: 'hot', name: 'Heiße Kartoffel', icon: '🥔', desc: '2–12 · Weitergeben, bevor sie knallt', min: 2 },
+  { id: 'ttt', name: 'Kreuz & Kreis', icon: '❌', desc: '2 Spieler · Drei in einer Reihe', min: 2 },
+  { id: 'sea', name: 'Flottenjagd', icon: '🚢', desc: '2 Spieler · Schiffe versenken', min: 2 },
+  { id: 'mole', name: 'Maulwurf-Alarm', icon: '🔨', desc: '1–12 · Schnelle Hände', min: 1 },
   { id: 'chess', name: 'Schach', icon: '♟', desc: '2 Spieler · Brett tippen', min: 2 },
   { id: 'fr', name: 'Farbrausch', icon: '🃏', desc: '2–6 · Kartenspiel', min: 2 },
   { id: 'slf', name: 'Stadt-Land-Fluss', icon: '✏️', desc: 'Timer + Kontrolle', min: 1 },
@@ -35,6 +39,8 @@ export const WG_CATS = [
 ];
 
 export const MR_COLORS = ['#111111', '#dc2626', '#2563eb', '#16a34a', '#d97706'];
+export const SEA_SHIPS = [4, 3, 3, 2, 1];
+export const SEA_N = 8;
 
 export function fmtCd(ts, now) {
   if (!ts) return '';
@@ -50,6 +56,10 @@ export function gamePhaseWaiting(state) {
   if (g === 'wolf') return !state.wolf || state.wolf.phase === 'lobby';
   if (g === 'mr') return !state.mr;
   if (g === 'ah') return !state.ah || state.ah.phase === 'lobby';
+  if (g === 'hot') return !state.hot || state.hot.phase === 'lobby';
+  if (g === 'ttt') return !state.ttt;
+  if (g === 'sea') return !state.sea || state.sea.phase === 'lobby';
+  if (g === 'mole') return !state.mole || state.mole.phase === 'lobby';
   return !state[g];
 }
 
@@ -65,6 +75,10 @@ export function winKeyOf(state) {
   if (state.wg && state.wg.done) return 'wg:' + (state.wg.winners || []).join(',');
   if (state.tl && state.tl.phase === 'done') return 'tl:' + JSON.stringify(state.tl.scores || {});
   if (state.ah && state.ah.phase === 'done' && state.ah.winner) return 'ah:' + state.ah.round + ':' + state.ah.winner + ':' + (state.ah.score || []).join('-');
+  if (state.hot && state.hot.phase === 'done' && state.hot.winnerId) return 'hot:' + state.hot.round + ':' + state.hot.winnerId;
+  if (state.ttt && state.ttt.winner) return 'ttt:' + state.ttt.round + ':' + state.ttt.winner;
+  if (state.sea && state.sea.phase === 'done' && state.sea.winner) return 'sea:' + state.sea.round + ':' + state.sea.winner;
+  if (state.mole && state.mole.phase === 'done' && state.mole.winners && state.mole.winners.length) return 'mole:' + state.mole.round + ':' + state.mole.winners.map(w => w.id).join(',');
   return null;
 }
 
@@ -152,6 +166,46 @@ export function turnInfo(state, myId, priv) {
     if (A.phase === 'goal') return { key: 'ah-goal-' + A.round + '-' + (A.goalFor || ''), mine: false, text: '🥅 Tor für ' + teamName(A.goalFor) + '!' };
     if (A.phase === 'count') return { key: 'ah-count-' + A.round, mine: false, text: '⏳ Gleich geht’s los – Schläger bereit!' };
     return { key: 'ah-play-' + A.round, mine: false, text: '🏒 Schläger ziehen! ' + A.score[0] + ' : ' + A.score[1] };
+  }
+  if (state.game === 'hot' && state.hot) {
+    const H = state.hot;
+    if (H.phase === 'lobby') return { key: 'hot-lobby', mine: false, text: '🥔 Heiße Kartoffel – Start drücken!' };
+    if (H.phase === 'done') return { key: 'hot-done-' + H.round, mine: false, text: H.winner ? '🏆 ' + H.winner + ' gewinnt!' : '🏁 Runde beendet.' };
+    if (H.phase === 'boom') return { key: 'hot-boom-' + H.round + '-' + (H.boomId || '') + '-' + (H.passes || 0), mine: H.boomId === me, text: '💥 ' + (H.boomName || 'Jemand') + ' ist explodiert!' };
+    if (H.holderId === me) return { key: 'hot-hold-' + H.round + '-' + (H.passes || 0), mine: true, text: '🔥 DU hast die Kartoffel – gib sie weiter!' };
+    return { key: 'hot-wait-' + H.round + '-' + (H.holderId || '') + '-' + (H.passes || 0), mine: false, text: '🥔 Die Kartoffel hat ' + (H.holder || '…') };
+  }
+  if (state.game === 'ttt' && state.ttt) {
+    const T = state.ttt;
+    if (T.winner) return { key: 'ttt-over-' + T.round, mine: false, text: T.winner === 'draw' ? '🤝 Unentschieden!' : '🏆 ' + (T.winner === 'X' ? '❌ X' : '⭕ O') + ' gewinnt die Runde!' };
+    const myM = T.xId === me ? 'X' : T.yId === me ? 'O' : null;
+    const mine = !!myM && myM === T.turn;
+    return { key: 'ttt-' + T.round + '-' + T.turn + '-' + (T.board || []).join(''), mine, text: mine ? '🔔 DU bist am Zug!' : 'Am Zug: ' + (T.turn === 'X' ? '❌ X' : '⭕ O') };
+  }
+  if (state.game === 'sea' && state.sea) {
+    const S = state.sea;
+    const side = S.aId === me ? 'A' : S.bId === me ? 'B' : null;
+    if (S.phase === 'lobby') return { key: 'sea-lobby', mine: false, text: '🚢 Seite wählen – dann Schiffe setzen' };
+    if (S.phase === 'place') {
+      const rdy = side && (side === 'A' ? S.a && S.a.ready : S.b && S.b.ready);
+      return { key: 'sea-place-' + S.round + '-' + (side || 'x') + '-' + (rdy ? '1' : '0'), mine: !!side && !rdy, text: side ? (rdy ? '✅ Flotte bereit – warte auf Gegner' : '🚢 Setze deine Flotte!') : 'Die Spieler setzen ihre Flotten…' };
+    }
+    if (S.phase === 'done') {
+      const w = S.winner === 'A' ? S.a : S.winner === 'B' ? S.b : null;
+      return { key: 'sea-done-' + S.round, mine: false, text: w ? '🏆 ' + (w.name || (S.winner === 'A' ? 'A' : 'B')) + ' gewinnt!' : '🏁 Spiel beendet.' };
+    }
+    const mine = !!side && S.turn === side;
+    const tn = S.turn === 'A' ? (S.a.name || 'A') : (S.b.name || 'B');
+    return { key: 'sea-' + S.round + '-' + S.turn + '-' + Object.values(S.shotsAt || {}).reduce((n, o) => n + Object.keys(o || {}).length, 0), mine, text: mine ? '🔔 DU bist am Zug – schießen!' : 'Am Zug: ' + tn };
+  }
+  if (state.game === 'mole' && state.mole) {
+    const M = state.mole;
+    if (M.phase === 'lobby') return { key: 'mole-lobby', mine: false, text: '🔨 Maulwurf-Alarm – Start drücken!' };
+    if (M.phase === 'done') {
+      const names = (M.winners || []).map(w => w.name).join(', ');
+      return { key: 'mole-done-' + M.round, mine: false, text: names ? '🏆 ' + names + ' gewinnt!' : '🏁 Runde vorbei – niemand hat getroffen.' };
+    }
+    return { key: 'mole-play-' + M.round, mine: true, text: '🔨 Klopfe die Maulwürfe!' };
   }
   return null;
 }

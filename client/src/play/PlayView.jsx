@@ -4,6 +4,7 @@ import { Card, Btn, TurnBanner } from '../ui.jsx';
 import {
   QuizCtrl, ChessCtrl, FrCtrl, SlfCtrl, BingoCtrl, VierCtrl,
   WolfCtrl, GwCtrl, BluffCtrl, MrCtrl, WgCtrl, WvCtrl, TlCtrl, AirhockeyCtrl,
+  HotCtrl, TttCtrl, SeaCtrl, MoleCtrl,
 } from './ctrls.jsx';
 
 // Handy-Gesamtansicht (reine Props – Socket-Wiring passiert in entry-play.jsx)
@@ -62,6 +63,10 @@ function Controller({ state, st, myId, emit, priv, toast }) {
     case 'quiz': return <QuizCtrl st={st} state={state} myId={myId} emit={emit} />;
     case 'tl': return <TlCtrl st={st} state={state} myId={myId} emit={emit} tl={priv.tl} toast={toast} />;
     case 'ah': return <AirhockeyCtrl st={st} state={state} myId={myId} emit={emit} toast={toast} />;
+    case 'hot': return <HotCtrl st={st} state={state} myId={myId} emit={emit} toast={toast} />;
+    case 'ttt': return <TttCtrl st={st} myId={myId} emit={emit} toast={toast} />;
+    case 'sea': return <SeaCtrl st={st} myId={myId} emit={emit} sea={priv.sea} toast={toast} />;
+    case 'mole': return <MoleCtrl st={st} myId={myId} emit={emit} mole={priv.mole} toast={toast} />;
     case 'chess': return <ChessCtrl st={st} state={state} myId={myId} emit={emit} toast={toast} />;
     case 'fr': return <FrCtrl st={st} state={state} emit={emit} hand={priv.hand} toast={toast} />;
     case 'slf': return <SlfCtrl st={st} state={state} myId={myId} emit={emit} toast={toast} />;
@@ -94,6 +99,19 @@ function GameButtons({ state, emit, toast }) {
     case 'ah': {
       const phase = state.ah && state.ah.phase;
       return <>{B('ah:start', phase && phase !== 'lobby' && phase !== 'done' ? '🔄 Neues Spiel' : '▶ Spiel starten', 1)}</>;
+    }
+    case 'hot': {
+      const phase = state.hot && state.hot.phase;
+      return <>{B('hot:start', phase && phase !== 'lobby' && phase !== 'done' ? '🔄 Neues Spiel' : '▶ Spiel starten', 1)}</>;
+    }
+    case 'ttt': return <>{B('ttt:reset', '🔄 Neue Runde')}</>;
+    case 'sea': {
+      const phase = state.sea && state.sea.phase;
+      return <>{B('sea:reset', phase === 'place' || phase === 'play' ? '🔄 Neues Spiel' : 'Neues Spiel', 1)}</>;
+    }
+    case 'mole': {
+      const phase = state.mole && state.mole.phase;
+      return <>{B('mole:start', phase === 'play' ? '🔄 Neustart' : '▶ Spiel starten', 1)}</>;
     }
     case 'chess': return <>{B('chess:reset', '🔄 Neues Spiel')}</>;
     case 'fr': return <>{B('fr:start', '🃏 Karten geben', 1)}{B('fr:skip', '⏭ Zug überspringen')}</>;

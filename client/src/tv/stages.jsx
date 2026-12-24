@@ -458,6 +458,155 @@ function drawAh(cv, a, players) {
 }
 
 function nameOf2(state, id) { const p = state.players.find(x => x.id === id); return p ? p.name : '?'; }
+
+// ---------- Heiße Kartoffel ----------
+export function HotStage({ st, state }) {
+  if (!st) return <div className="tv-big">🥔 Heiße Kartoffel bereit – „Spiel starten“ drücken</div>;
+  if (st.phase === 'lobby') return <div className="tv-big">🥔 Heiße Kartoffel – „Spiel starten“ drücken</div>;
+  const alive = st.alive || [];
+  const holder = alive.find(a => a.id === st.holderId);
+  return (
+    <>
+      <div className="muted center">Runde {st.round || 1} · {alive.length} übrig</div>
+      {st.phase === 'play' && (
+        <>
+          <div className="hot-stage">
+            <div className="hot-potato">🥔</div>
+            <div className="hot-holder">
+              {holder ? <><div className="hot-avatar">{holder.avatar || '🙂'}</div><b>{holder.name}</b></> : <span>…</span>}
+            </div>
+          </div>
+          <div className="tv-big hot-yell">🔥 {st.holder || '…'} hat die Kartoffel!</div>
+          <div className="muted center">Weitergeben am Handy – wer sie hält, wenn die Lunte brennt, fliegt raus.</div>
+        </>
+      )}
+      {st.phase === 'boom' && (
+        <div className="hot-boom">
+          <div className="hot-boom-emoji">💥</div>
+          <div className="tv-big">{st.boomName || 'Jemand'} ist explodiert!</div>
+        </div>
+      )}
+      {st.phase === 'done' && (
+        <div className="hot-win">
+          <div className="hot-boom-emoji">🏆</div>
+          <div className="tv-big">{st.winner ? st.winner + ' gewinnt!' : 'Runde beendet!'}</div>
+        </div>
+      )}
+      <Card>
+        <h2>Noch im Spiel</h2>
+        <div className="chips">
+          {alive.map(a => (
+            <span key={a.id} className={'chip' + (a.online === false ? ' off' : '') + (a.id === st.holderId ? ' hot-chip' : '')}>
+              {a.avatar || '🙂'} {a.name}{a.id === st.holderId ? ' 🥔' : ''}
+            </span>
+          ))}
+          {!alive.length && <span className="muted">–</span>}
+        </div>
+      </Card>
+    </>
+  );
+}
+
+// ---------- Kreuz & Kreis (Tic-Tac-Toe) ----------
+const TTT_WIN_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+export function TttStage({ st }) {
+  if (!st) return <div className="tv-big">❌⭕ Kreuz &amp; Kreis bereit – Sitze am Handy wählen</div>;
+  const b = st.board || [];
+  const winLine = st.winner && st.winner !== 'draw'
+    ? (TTT_WIN_LINES.find(([a, c, d]) => b[a] && b[a] === b[c] && b[a] === b[d]) || [])
+    : [];
+  return (
+    <>
+      <div className="ttt-board">
+        {Array.from({ length: 9 }, (_, i) => (
+          <div key={i} className={'ttt-cell' + (winLine.includes(i) ? ' win' : '') + (b[i] === 'X' ? ' x' : b[i] === 'O' ? ' o' : '')}>
+            {b[i] === 'X' ? '✕' : b[i] === 'O' ? '◯' : ''}
+          </div>
+        ))}
+      </div>
+      <div className="center muted">
+        Am Zug: <b>{st.turn === 'X' ? '❌ X' : '⭕ O'}</b> · ❌ X: {st.x || '–'} · ⭕ O: {st.y || '–'}
+        <br />Serie: ❌ {st.wins && st.wins.X || 0} · ⭕ {st.wins && st.wins.O || 0} · 🤝 {st.wins && st.wins.draw || 0} · Runde {st.round || 1}
+      </div>
+      {st.winner === 'draw' && <div className="tv-big">🤝 Unentschieden!</div>}
+      {st.winner && st.winner !== 'draw' && <div className="tv-big">🏆 {st.winner === 'X' ? '❌ X' : '⭕ O'} gewinnt die Runde!</div>}
+    </>
+  );
+}
+
+// ---------- Flottenjagd (Schiffe versenken) ----------
+export function SeaStage({ st }) {
+  if (!st) return <div className="tv-big">🚢 Flottenjagd bereit – „Neues Spiel“ drücken</div>;
+  if (st.phase === 'lobby') return <div className="tv-big">🚢 Flottenjagd – am Handy Seite A oder B wählen</div>;
+  const N = 8;
+  const board = side => {
+    const info = (side === 'A' ? st.a : st.b) || {};
+    const shots = (st.shotsAt && st.shotsAt[side]) || {};
+    const sunk = new Set(info.sunk || []);
+    return (
+      <div className="sea-board">
+        <div className="sea-board-head">
+          <b>{side === 'A' ? '🅰' : '🅱'} {info.name || '–'}</b>
+          <span className="muted"> · {info.ready ? '✅ bereit' : '⏳ setzt'}{st.phase !== 'place' && st.phase !== 'lobby' ? ' · 🚢 ' + (info.shipsLeft || 0) + ' übrig' : ''}</span>
+        </div>
+        <div className="sea-grid tv">
+          {Array.from({ length: N * N }, (_, i) => {
+            const v = shots[i];
+            const isSunk = sunk.has(i);
+            return (
+              <div key={i} className={'sea-cell' + (v === 'miss' ? ' miss' : '') + (v === 'hit' ? ' hit' : '') + (isSunk ? ' sunk' : '')}>
+                {v === 'miss' ? '•' : v === 'hit' ? (isSunk ? '🔥' : '💥') : ''}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <>
+      <div className="center sea-status">
+        {st.phase === 'place' && <b>Flotten werden platziert – 🅰 {st.a && st.a.ready ? '✅' : '⏳'} · 🅱 {st.b && st.b.ready ? '✅' : '⏳'}</b>}
+        {st.phase === 'play' && <b>Am Zug: {st.turn === 'A' ? '🅰 ' + ((st.a && st.a.name) || 'A') : '🅱 ' + ((st.b && st.b.name) || 'B')}</b>}
+        {st.lastShot && st.phase !== 'place' && (
+          <span className="muted"> · {st.lastShot.hit ? (st.lastShot.sunk ? '🔥 Schiff versenkt!' : '💥 Treffer!') : '💧 Wasser!'} ({st.lastShot.by === 'A' ? '🅰' : '🅱'})</span>
+        )}
+      </div>
+      <div className="sea-boards">{board('A')}{board('B')}</div>
+      {st.phase === 'done' && <div className="tv-big">🏆 {st.winner === 'A' ? '🅰 ' + ((st.a && st.a.name) || 'A') : '🅱 ' + ((st.b && st.b.name) || 'B')} gewinnt!</div>}
+      <p className="muted center">Ziel: Alle 5 gegnerischen Schiffe (4, 3, 3, 2, 1) versenken. Treffer = gleich nochmal schießen.</p>
+    </>
+  );
+}
+
+// ---------- Maulwurf-Alarm ----------
+export function MoleStage({ st, now }) {
+  if (!st) return <div className="tv-big">🔨 Maulwurf-Alarm bereit – „Spiel starten“ drücken</div>;
+  if (st.phase === 'lobby') return <div className="tv-big">🔨 Maulwurf-Alarm – „Spiel starten“ drücken</div>;
+  const players = [...(st.players || [])].sort((a, b) => (b.score || 0) - (a.score || 0));
+  return (
+    <>
+      <div className="muted center">
+        {st.phase === 'play' ? <>Zeit: <Countdown endsAt={st.endsAt} now={now} /> · Wer klopft am schnellsten?</> : 'Runde vorbei!'}
+      </div>
+      <div className="mole-hero">🔨 🐹</div>
+      <div className="mole-board">
+        {players.map((p, i) => (
+          <div key={p.id} className={'mole-card' + (i === 0 && p.score > 0 ? ' lead' : '') + (p.online === false ? ' off' : '')}>
+            <span className="mole-ava">{p.avatar || '🙂'}</span>
+            <span className="mole-name">{p.name}</span>
+            <b className="mole-pts">{p.score || 0}</b>
+          </div>
+        ))}
+        {!players.length && <span className="muted">Noch keine Spieler</span>}
+      </div>
+      {st.phase === 'done' && (
+        <div className="tv-big">{(st.winners && st.winners.length) ? '🏆 ' + st.winners.map(w => w.name).join(', ') + ' gewinnt!' : '🏁 Runde vorbei – niemand hat getroffen.'}</div>
+      )}
+      <p className="muted center">Auf dem Handy die Maulwürfe antippen, sobald sie auftauchen!</p>
+    </>
+  );
+}
 function rankOf(state, scores) {
   return state.players.filter(p => p.id !== state.hostId)
     .map(p => ({ n: p.name, s: scores[p.id] || 0 }))

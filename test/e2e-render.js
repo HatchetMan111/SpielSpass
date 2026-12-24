@@ -6,6 +6,10 @@ process.env.PORT = '8450'; process.env.HOST = '127.0.0.1';
 process.env.PARTYPLAY_DATA = require('path').join(require('os').tmpdir(), 'pp-e2e-data-' + process.pid);
 process.env.AH_COUNT_MS = '400';
 process.env.AH_GOAL_MS = '200';
+process.env.HOT_MIN_MS = '250'; process.env.HOT_MAX_MS = '320';
+process.env.HOT_BOOM_MS = '120'; process.env.HOT_PASS_CD_MS = '60';
+process.env.MOLE_MS = '900'; process.env.MOLE_TICK_MS = '50';
+process.env.MOLE_SPAWN_MS = '120'; process.env.MOLE_LIFE_MS = '450';
 const { server } = require('../server.js');
 const content = require('../server/content.js');
 const { renderTv, renderPlay } = require('./views/views.cjs');
@@ -185,6 +189,53 @@ async function main() {
   { const st = states[states.length - 1];
     if (st.ah && st.ah.phase === 'play') console.log('PASS Airhockey läuft (play)');
     else { console.log('BUG: Airhockey play phase=' + (st.ah && st.ah.phase)); process.exitCode = 1; } }
+  // --- Heiße Kartoffel ---
+  tv.emit('select-game', { game: 'hot' }); await sleep(250);
+  await emitP(tv, 'hot:start'); await sleep(120);
+  { const st = states[states.length - 1];
+    if (st.hot && st.hot.phase === 'play') console.log('PASS Heiße Kartoffel gestartet');
+    else { console.log('BUG: Hot nicht gestartet'); process.exitCode = 1; }
+    const holder = phones.find(p => p.id === st.hot.holderId);
+    if (holder) {
+      const target = phones.find(p => p.id !== holder.id && p.id !== st.hostId);
+      const r = await emitP(holder, 'hot:pass', { target: target.id });
+      if (r.ok) console.log('PASS Heiße Kartoffel Weitergabe'); else { console.log('BUG: hot:pass ' + r.err); process.exitCode = 1; }
+    } }
+  for (let i = 0; i < 60; i++) { const st = states[states.length - 1]; if (st.hot && st.hot.phase === 'done') break; await sleep(100); }
+  { const st = states[states.length - 1];
+    if (st.hot && st.hot.phase === 'done') console.log('PASS Heiße Kartoffel bis Sieger');
+    else { console.log('BUG: Hot nicht bis done, phase=' + (st.hot && st.hot.phase)); process.exitCode = 1; } }
+  // --- Kreuz & Kreis ---
+  tv.emit('select-game', { game: 'ttt' }); await sleep(250);
+  phones[0].emit('ttt:seat', { mark: 'X' }); phones[1].emit('ttt:seat', { mark: 'O' }); await sleep(250);
+  await P(0, 'ttt:move', { cell: 0 }); await P(1, 'ttt:move', { cell: 3 });
+  await P(0, 'ttt:move', { cell: 1 }); await P(1, 'ttt:move', { cell: 4 });
+  await P(0, 'ttt:move', { cell: 2 }); await sleep(250);
+  { const st = states[states.length - 1];
+    if (st.ttt && st.ttt.winner === 'X') console.log('PASS Kreuz & Kreis bis Sieg');
+    else { console.log('BUG: TTT winner=' + (st.ttt && st.ttt.winner)); process.exitCode = 1; } }
+  tv.emit('ttt:reset'); await sleep(200);
+  // --- Flottenjagd ---
+  tv.emit('select-game', { game: 'sea' }); await sleep(250);
+  await P(0, 'sea:seat', { side: 'A' }); await P(1, 'sea:seat', { side: 'B' }); await sleep(200);
+  await P(0, 'sea:random'); await sleep(150);
+  await P(1, 'sea:random'); await sleep(250);
+  { const st = states[states.length - 1];
+    if (st.sea && st.sea.phase === 'play') console.log('PASS Flottenjagd startet (play)');
+    else { console.log('BUG: Sea phase=' + (st.sea && st.sea.phase)); process.exitCode = 1; }
+    const shooter = st.sea.turn === 'A' ? phones[0] : phones[1];
+    const r = await emitP(shooter, 'sea:shoot', { cell: 0 }); await sleep(200);
+    if (r.ok) console.log('PASS Flottenjagd Schuss'); else { console.log('BUG: sea:shoot ' + r.err); process.exitCode = 1; } }
+  // --- Maulwurf-Alarm ---
+  tv.emit('select-game', { game: 'mole' }); await sleep(250);
+  await emitP(tv, 'mole:start'); await sleep(250);
+  { const st = states[states.length - 1];
+    if (st.mole && st.mole.phase === 'play') console.log('PASS Maulwurf-Alarm gestartet');
+    else { console.log('BUG: Mole nicht gestartet'); process.exitCode = 1; } }
+  await sleep(1100);
+  { const st = states[states.length - 1];
+    if (st.mole && st.mole.phase === 'done') console.log('PASS Maulwurf-Alarm bis Rundenende');
+    else { console.log('BUG: Mole nicht done, phase=' + (st.mole && st.mole.phase)); process.exitCode = 1; } }
   // --- Kick + Offline-Zustände ---
   { const st = states[states.length - 1];
     const me = st.bluff.players.find(p => p.id === phones[2].id);

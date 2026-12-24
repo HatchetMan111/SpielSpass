@@ -1,5 +1,5 @@
 'use strict';
-/* PartyPlay – lokaler Party-Server: TV = Host, Handys = Player. Schach / Farbrausch / Quiz. Keine Cloud. */
+/* PartyPlay – lokaler Party-Server: TV = Host, Handys = Player. 18 Partyspiele. Keine Cloud. */
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -13,6 +13,16 @@ const TL_PLACE_MS = Math.max(500, parseInt(process.env.TL_PLACE_MS || '45000', 1
 const AH_COUNT_MS = Math.max(300, parseInt(process.env.AH_COUNT_MS || '3000', 10) || 3000);
 const AH_GOAL_MS = Math.max(200, parseInt(process.env.AH_GOAL_MS || '1400', 10) || 1400);
 const AH_TICK_MS = 20;
+// Heiße Kartoffel (Lunte + Weitergabe-Sperre) – Tests kürzen per Env
+const HOT_MIN_MS = Math.max(150, parseInt(process.env.HOT_MIN_MS || '8000', 10) || 8000);
+const HOT_MAX_MS = Math.max(HOT_MIN_MS, parseInt(process.env.HOT_MAX_MS || '16000', 10) || 16000);
+const HOT_BOOM_MS = Math.max(80, parseInt(process.env.HOT_BOOM_MS || '2200', 10) || 2200);
+const HOT_PASS_CD_MS = Math.max(0, parseInt(process.env.HOT_PASS_CD_MS || '550', 10) || 550);
+// Maulwurf-Alarm (Runde, Tick, Spawn-Takt, Standzeit) – Tests kürzen per Env
+const MOLE_MS = Math.max(300, parseInt(process.env.MOLE_MS || '30000', 10) || 30000);
+const MOLE_TICK_MS = Math.max(20, parseInt(process.env.MOLE_TICK_MS || '100', 10) || 100);
+const MOLE_SPAWN_MS = Math.max(50, parseInt(process.env.MOLE_SPAWN_MS || '620', 10) || 620);
+const MOLE_LIFE_MS = Math.max(150, parseInt(process.env.MOLE_LIFE_MS || '850', 10) || 850);
 
 const app = express();
 app.use(express.json());
@@ -99,6 +109,30 @@ function roomState(room) {
     wv: room.wv ? { teams: { A: room.wv.teams.A.map(id => nameOf(room, id)), B: room.wv.teams.B.map(id => nameOf(room, id)) }, explTeam: room.wv.explTeam, explainer: nameOf(room, room.wv.explainerId), explainerId: room.wv.explainerId, scores: room.wv.scores, left: room.wv.deck.length - (room.wv.cardIdx % room.wv.deck.length), lastResult: room.wv.lastResult, endsAt: room.wv.endsAt || null } : null,
     tl: room.tl ? tlState(room) : null,
     ah: room.ah ? { ...ahSnap(room), teams: { L: [...room.ah.teams.L], R: [...room.ah.teams.R] } } : null,
+    hot: room.hot ? {
+      phase: room.hot.phase, round: room.hot.round, passes: room.hot.passes || 0,
+      holderId: room.hot.holderId, holder: nameOf(room, room.hot.holderId),
+      boomId: room.hot.boomId, boomName: nameOf(room, room.hot.boomId),
+      winnerId: room.hot.winner, winner: nameOf(room, room.hot.winner),
+      alive: room.hot.alive.filter(id => room.players.has(id)).map(id => ({
+        id, name: nameOf(room, id), avatar: avatarOf(room, id), online: (room.players.get(id) || {}).online !== false,
+      })),
+    } : null,
+    ttt: room.ttt ? {
+      board: room.ttt.board, turn: room.ttt.turn,
+      xId: room.ttt.xId, yId: room.ttt.yId, x: nameOf(room, room.ttt.xId), y: nameOf(room, room.ttt.yId),
+      xOnline: (room.players.get(room.ttt.xId) || {}).online !== false,
+      yOnline: (room.players.get(room.ttt.yId) || {}).online !== false,
+      winner: room.ttt.winner, wins: room.ttt.wins, round: room.ttt.round,
+    } : null,
+    sea: room.sea ? seaPublic(room) : null,
+    mole: room.mole ? {
+      phase: room.mole.phase, round: room.mole.round, endsAt: room.mole.endsAt || null,
+      players: [...room.players.values()]
+        .filter(p => p.id !== room.hostId && (room.mole.fields[p.id] || room.mole.scores[p.id] !== undefined))
+        .map(p => ({ id: p.id, name: p.name, avatar: p.avatar || '🙂', online: p.online !== false, score: room.mole.scores[p.id] || 0 })),
+      winners: (room.mole.winners || []).map(id => ({ id, name: nameOf(room, id) })).filter(w => w.name),
+    } : null,
   };
 }
 function nameOf(room, id) { const p = room.players.get(id); return p ? p.name : null; }
@@ -152,6 +186,30 @@ function removePlayer(room, id) {
     room.ah.teams.R = room.ah.teams.R.filter(x => x !== id);
     delete room.ah.paddles[id];
     if (room.ah.phase !== 'lobby' && !room.ah.teams.L.length && !room.ah.teams.R.length) { ahStop(room); room.ah = ahNew(); }
+  }
+  if (room.hot) hotRemovePlayer(room, id);
+  if (room.ttt) {
+    if (room.ttt.xId === id) room.ttt.xId = null;
+    if (room.ttt.yId === id) room.ttt.yId = null;
+  }
+  if (room.sea) {
+    const s = room.sea, side = s.aId === id ? 'A' : s.bId === id ? 'B' : null;
+    if (side) {
+      if (side === 'A') s.aId = null; else s.bId = null;
+      delete s.fleets[side]; delete s.ready[side]; s.shotsAt[side] = {};
+      if (s.phase === 'place' || s.phase === 'play') {
+        const other = side === 'A' ? 'B' : 'A';
+        const otherId = other === 'A' ? s.aId : s.bId;
+        if (otherId) { s.phase = 'done'; s.winner = other; s.turn = null; }
+        else { s.phase = 'lobby'; s.winner = null; s.turn = null; }
+      } else if (s.winner === side) s.winner = null;
+    }
+  }
+  if (room.mole) {
+    const m = room.mole;
+    delete m.scores[id]; delete m.fields[id];
+    m.winners = (m.winners || []).filter(x => x !== id);
+    if (!Object.keys(m.fields).length) { moleStop(room); if (m.phase === 'play') m.phase = 'lobby'; }
   }
 }
 function broadcast(code) { const r = rooms.get(code); if (r) io.to(code).emit('state', roomState(r)); }
@@ -314,6 +372,25 @@ function relinkRoom(room, oldId, newId, entry) {
     for (const t of ['L', 'R']) room.ah.teams[t] = room.ah.teams[t].map(id => id === oldId ? newId : id);
     const pd = room.ah.paddles[oldId];
     if (pd && !room.ah.paddles[newId]) { room.ah.paddles[newId] = pd; delete room.ah.paddles[oldId]; }
+  }
+  if (room.hot) {
+    room.hot.alive = room.hot.alive.map(id => id === oldId ? newId : id);
+    if (room.hot.holderId === oldId) room.hot.holderId = newId;
+    if (room.hot.boomId === oldId) room.hot.boomId = newId;
+    if (room.hot.winner === oldId) room.hot.winner = newId;
+  }
+  if (room.ttt) {
+    if (room.ttt.xId === oldId) room.ttt.xId = newId;
+    if (room.ttt.yId === oldId) room.ttt.yId = newId;
+  }
+  if (room.sea) {
+    if (room.sea.aId === oldId) room.sea.aId = newId;
+    if (room.sea.bId === oldId) room.sea.bId = newId;
+    swap(room.sea.fleets); swap(room.sea.ready); swap(room.sea.shotsAt);
+  }
+  if (room.mole) {
+    swap(room.mole.scores); swap(room.mole.fields);
+    room.mole.winners = (room.mole.winners || []).map(id => id === oldId ? newId : id);
   }
 }
 
@@ -553,6 +630,234 @@ function ahStartLoop(room) {
     ahStep(room, AH_TICK_MS / 1000);
   }, AH_TICK_MS);
   a.timer = id;
+}
+
+// ---------- Heiße Kartoffel (2–12: weitergeben, bevor die Lunte brennt) ----------
+function hotNew() {
+  return { phase: 'lobby', round: 0, passes: 0, alive: [], holderId: null, boomId: null, winner: null, canPassAt: 0, timer: null, boomTimer: null };
+}
+function hotStop(room) {
+  const h = room && room.hot; if (!h) return;
+  if (h.timer) { clearTimeout(h.timer); h.timer = null; }
+  if (h.boomTimer) { clearTimeout(h.boomTimer); h.boomTimer = null; }
+}
+function hotFuse() { return HOT_MIN_MS + Math.floor(Math.random() * Math.max(1, HOT_MAX_MS - HOT_MIN_MS + 1)); }
+function hotStartRound(room) {
+  const h = room.hot; if (!h) return;
+  h.alive = h.alive.filter(id => room.players.has(id));
+  if (h.alive.length <= 1) {
+    hotStop(room); h.phase = 'done'; h.winner = h.alive[0] || null; h.holderId = null; h.boomId = null;
+    broadcast(room.code); return;
+  }
+  h.round++;
+  h.passes = 0;
+  h.holderId = h.alive[Math.floor(Math.random() * h.alive.length)];
+  h.boomId = null; h.canPassAt = 0; h.phase = 'play';
+  h.timer = setTimeout(() => hotExplode(room), hotFuse());
+  broadcast(room.code);
+}
+function hotExplode(room) {
+  const h = room && room.hot; if (!h || h.phase !== 'play') return;
+  if (h.timer) { clearTimeout(h.timer); h.timer = null; }
+  h.phase = 'boom'; h.boomId = h.holderId;
+  h.alive = h.alive.filter(id => id !== h.boomId);
+  h.holderId = null;
+  broadcast(room.code);
+  h.boomTimer = setTimeout(() => {
+    h.boomTimer = null;
+    const r = rooms.get(room.code);
+    if (!r || r.hot !== h) return;
+    hotStartRound(room);
+  }, HOT_BOOM_MS);
+}
+// Offline/raus: Kartoffel automatisch an ein anderes lebendes Kind weiterreichen
+function hotPick(room, h, exclude) {
+  const pool = h.alive.filter(id => id !== exclude && room.players.has(id));
+  if (!pool.length) return null;
+  const online = pool.filter(id => (room.players.get(id) || {}).online !== false);
+  const p = online.length ? online : pool;
+  return p[Math.floor(Math.random() * p.length)];
+}
+function hotOnDisconnect(room, id) {
+  const h = room && room.hot; if (!h || h.phase !== 'play' || h.holderId !== id) return;
+  const next = hotPick(room, h, id);
+  if (next) { h.holderId = next; h.canPassAt = 0; }
+}
+function hotRemovePlayer(room, id) {
+  const h = room && room.hot; if (!h) return;
+  h.alive = h.alive.filter(x => x !== id);
+  if (h.winner === id) h.winner = null;
+  if (h.boomId === id) h.boomId = null;
+  if (h.phase !== 'play') return;
+  if (!h.alive.length) { hotStop(room); h.phase = 'done'; h.winner = null; h.holderId = null; return; }
+  if (h.alive.length === 1) { hotStop(room); h.phase = 'done'; h.winner = h.alive[0]; h.holderId = null; return; }
+  if (h.holderId === id) { h.holderId = hotPick(room, h, null); h.canPassAt = 0; }
+}
+
+// ---------- Kreuz & Kreis (Tic-Tac-Toe, 2 Spieler) ----------
+const TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+function tttNew() {
+  return { board: Array(9).fill(null), turn: 'X', xId: null, yId: null, winner: null, wins: { X: 0, O: 0, draw: 0 }, round: 1 };
+}
+function tttWinMark(b) {
+  for (const [a, c, d] of TTT_LINES) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
+  return null;
+}
+
+// ---------- Flottenjagd (Schiffe versenken, 2 Spieler, 8×8) ----------
+const SEA_N = 8, SEA_CELLS = SEA_N * SEA_N, SEA_SHIPS = [4, 3, 3, 2, 1];
+function seaNew() {
+  return { phase: 'lobby', round: 0, aId: null, bId: null, fleets: {}, ready: {}, shotsAt: { A: {}, B: {} }, turn: null, winner: null, lastShot: null };
+}
+function seaSideOf(room, id) {
+  const s = room && room.sea; if (!s || !id) return null;
+  return s.aId === id ? 'A' : s.bId === id ? 'B' : null;
+}
+function seaNormFleet(ships) {
+  if (!Array.isArray(ships) || ships.length !== SEA_SHIPS.length) return null;
+  const raw = ships.map(sh => (Array.isArray(sh) ? sh : (sh && sh.cells)));
+  const lens = raw.map(c => (Array.isArray(c) ? c.length : -1));
+  const want = [...SEA_SHIPS].sort((a, b) => a - b), got = [...lens].sort((a, b) => a - b);
+  if (want.join(',') !== got.join(',')) return null;
+  const used = new Set(), out = [];
+  for (const cells of raw) {
+    const ints = cells.map(Number);
+    if (ints.some(n => !Number.isInteger(n) || n < 0 || n >= SEA_CELLS)) return null;
+    if (new Set(ints).size !== ints.length) return null;
+    if (ints.some(n => used.has(n))) return null;
+    const rows = ints.map(n => Math.floor(n / SEA_N)), cols = ints.map(n => n % SEA_N);
+    const sameRow = rows.every(r => r === rows[0]), sameCol = cols.every(c => c === cols[0]);
+    if (!sameRow && !sameCol) return null;
+    const seq = sameRow ? [...cols].sort((a, b) => a - b) : [...rows].sort((a, b) => a - b);
+    for (let i = 1; i < seq.length; i++) if (seq[i] !== seq[i - 1] + 1) return null;
+    ints.forEach(n => used.add(n));
+    out.push([...ints].sort((a, b) => a - b));
+  }
+  return out;
+}
+function seaRandomFleet() {
+  for (let tries = 0; tries < 200; tries++) {
+    const ships = [], used = new Set(); let ok = true;
+    for (const len of SEA_SHIPS) {
+      let placed = null;
+      for (let k = 0; k < 100 && !placed; k++) {
+        const horiz = Math.random() < 0.5;
+        const row = Math.floor(Math.random() * SEA_N), col = Math.floor(Math.random() * SEA_N);
+        const cells = [];
+        for (let i = 0; i < len; i++) {
+          const r = horiz ? row : row + i, c = horiz ? col + i : col;
+          if (r >= SEA_N || c >= SEA_N) break;
+          cells.push(r * SEA_N + c);
+        }
+        if (cells.length !== len || cells.some(n => used.has(n))) continue;
+        placed = cells;
+      }
+      if (!placed) { ok = false; break; }
+      placed.forEach(n => used.add(n)); ships.push(placed);
+    }
+    if (ok) { const norm = seaNormFleet(ships); if (norm) return norm; }
+  }
+  return [[0, 1, 2, 3], [16, 17, 18], [32, 33, 34], [48, 49], [63]];
+}
+function seaSunkCells(s, side) {
+  const out = [], hits = (s.shotsAt && s.shotsAt[side]) || {};
+  for (const ship of (s.fleets && s.fleets[side]) || []) if (ship.every(c => hits[c] === 'hit')) out.push(...ship);
+  return out;
+}
+function seaShipsLeft(s, side) {
+  const f = s.fleets && s.fleets[side]; if (!f) return SEA_SHIPS.length;
+  const hits = (s.shotsAt && s.shotsAt[side]) || {};
+  return f.filter(ship => !ship.every(c => hits[c] === 'hit')).length;
+}
+function seaPublic(room) {
+  const s = room && room.sea; if (!s) return null;
+  const info = side => {
+    const id = side === 'A' ? s.aId : s.bId, p = room.players.get(id);
+    return {
+      id, name: p ? p.name : null, avatar: p ? p.avatar : null, online: !p || p.online !== false,
+      ready: !!(s.ready && s.ready[side]), shipsLeft: seaShipsLeft(s, side), sunk: seaSunkCells(s, side),
+    };
+  };
+  return {
+    phase: s.phase, round: s.round, turn: s.turn, a: info('A'), b: info('B'), aId: s.aId, bId: s.bId,
+    shotsAt: { A: (s.shotsAt && s.shotsAt.A) || {}, B: (s.shotsAt && s.shotsAt.B) || {} },
+    winner: s.winner || null, winnerId: s.winner ? (s.winner === 'A' ? s.aId : s.bId) : null, lastShot: s.lastShot || null,
+  };
+}
+function seaApplyFleet(room, side, norm) {
+  const s = room.sea;
+  s.fleets[side] = norm.map(cells => cells.slice());
+  s.ready[side] = true;
+  if (s.ready.A && s.ready.B) {
+    s.phase = 'play';
+    s.turn = Math.random() < 0.5 ? 'A' : 'B';
+    s.lastShot = null;
+  }
+}
+
+// ---------- Maulwurf-Alarm (1–12: 30 s Reaktions-Klopfen) ----------
+function moleNew() {
+  return { phase: 'lobby', round: 0, endsAt: 0, scores: {}, fields: {}, winners: [], timer: null };
+}
+function moleStop(room) {
+  const m = room && room.mole;
+  if (m && m.timer) { clearInterval(m.timer); m.timer = null; }
+}
+function moleSnapshot(room, id) {
+  const m = room && room.mole; if (!m) return null;
+  const f = m.fields[id], now = Date.now(), moles = [];
+  for (const [hole, until] of Object.entries((f && f.moles) || {})) {
+    const ttl = until - now;
+    if (ttl > 0) moles.push({ hole: Number(hole), ttl });
+  }
+  return { round: m.round, phase: m.phase, moles, score: m.scores[id] || 0, endsAt: m.endsAt || 0 };
+}
+function moleEmit(room, id) {
+  if (!room || !room.mole || !room.players.has(id) || id === room.hostId) return;
+  io.to(id).emit('mole:you', moleSnapshot(room, id));
+}
+function moleTick(room) {
+  const m = room && room.mole; if (!m || m.phase !== 'play') return;
+  const now = Date.now();
+  if (now >= m.endsAt) {
+    m.phase = 'done'; m.endsAt = 0;
+    const ids = Object.keys(m.fields);
+    let best = 0; for (const id of ids) best = Math.max(best, m.scores[id] || 0);
+    m.winners = best > 0 ? ids.filter(id => (m.scores[id] || 0) === best) : [];
+    moleStop(room);
+    for (const id of ids) moleEmit(room, id);
+    broadcast(room.code);
+    return;
+  }
+  for (const id of Object.keys(m.fields)) {
+    const p = room.players.get(id);
+    const f = m.fields[id]; if (!f) continue;
+    for (const [hole, until] of Object.entries(f.moles)) if (until <= now) delete f.moles[hole];
+    if (!p || p.online === false) continue;
+    if (now >= f.nextSpawn) {
+      const free = [];
+      for (let i = 0; i < 9; i++) if (!f.moles[i]) free.push(i);
+      if (free.length) {
+        const n = (free.length > 1 && Math.random() < 0.22) ? 2 : 1;
+        for (let k = 0; k < n && free.length; k++) {
+          const idx = Math.floor(Math.random() * free.length);
+          const hole = free.splice(idx, 1)[0];
+          f.moles[hole] = now + MOLE_LIFE_MS;
+        }
+      }
+      f.nextSpawn = now + MOLE_SPAWN_MS + Math.floor(Math.random() * 220);
+    }
+    moleEmit(room, id);
+  }
+}
+function moleStartLoop(room) {
+  const m = room && room.mole; if (!m || m.timer) return;
+  const id = setInterval(() => {
+    const r = rooms.get(room.code);
+    if (!r || r.mole !== m) { clearInterval(id); if (m.timer === id) m.timer = null; return; }
+    moleTick(room);
+  }, MOLE_TICK_MS);
+  m.timer = id;
 }
 
 // ---------- Dorf & Wölfe ----------
@@ -1134,6 +1439,207 @@ io.on('connection', (socket) => {
     p.ty = Math.max(AH_PADDLE_R, Math.min(AH_H - AH_PADDLE_R, y));
   });
 
+  // Heiße Kartoffel
+  socket.on('hot:start', (cb) => {
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
+    room.game = 'hot'; ensureGame(room);
+    const ids = [...room.players.values()].filter(p => p.id !== room.hostId && p.online !== false).map(p => p.id);
+    if (ids.length < 2) return cb && cb({ ok: false, err: 'Mind. 2 Mitspieler nötig (Heiße Kartoffel)' });
+    hotStop(room);
+    room.hot = hotNew();
+    room.hot.alive = ids;
+    hotStartRound(room);
+    cb && cb({ ok: true });
+  });
+  socket.on('hot:pass', ({ target } = {}, cb) => {
+    const room = rooms.get(socket.data.code); const h = room && room.hot;
+    if (!h || h.phase !== 'play') return cb && cb({ ok: false, err: 'Gerade läuft keine Runde' });
+    if (socket.id !== h.holderId) return cb && cb({ ok: false, err: 'Du hast die Kartoffel nicht' });
+    if (Date.now() < (h.canPassAt || 0)) return cb && cb({ ok: false, err: 'Noch nicht – kurz warten!' });
+    if (!target || target === socket.id || !h.alive.includes(target) || !room.players.has(target)) return cb && cb({ ok: false, err: 'Ungültiges Ziel' });
+    if ((room.players.get(target) || {}).online === false) return cb && cb({ ok: false, err: 'Ziel ist offline' });
+    h.holderId = target;
+    h.passes = (h.passes || 0) + 1;
+    h.canPassAt = Date.now() + HOT_PASS_CD_MS;
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+
+  // Kreuz & Kreis
+  socket.on('ttt:seat', ({ mark } = {}, cb) => {
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
+    room.game = 'ttt'; ensureGame(room);
+    if (socket.id === room.hostId) return cb && cb({ ok: false, err: 'Der TV spielt nicht mit' });
+    if (mark !== 'X' && mark !== 'O') return cb && cb({ ok: false, err: 'Sitz wählen (X oder O)' });
+    const t = room.ttt;
+    const cur = mark === 'X' ? t.xId : t.yId;
+    if (cur && cur !== socket.id) return cb && cb({ ok: false, err: 'Platz ' + mark + ' ist schon belegt' });
+    if (mark === 'X' && t.yId === socket.id) t.yId = null;
+    if (mark === 'O' && t.xId === socket.id) t.xId = null;
+    if (mark === 'X') t.xId = socket.id; else t.yId = socket.id;
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+  socket.on('ttt:move', ({ cell } = {}, cb) => {
+    const room = rooms.get(socket.data.code); const t = room && room.ttt;
+    if (!t) return cb && cb({ ok: false, err: 'Kein Kreuz-&-Kreis-Spiel' });
+    if (t.winner) return cb && cb({ ok: false, err: 'Runde vorbei – „Neue Runde“ starten' });
+    const myMark = t.xId === socket.id ? 'X' : t.yId === socket.id ? 'O' : null;
+    if (!myMark) return cb && cb({ ok: false, err: 'Erst Sitz wählen (X oder O)' });
+    if (myMark !== t.turn) return cb && cb({ ok: false, err: 'Du bist nicht am Zug (' + t.turn + ' ist dran)' });
+    cell = Number(cell);
+    if (!Number.isInteger(cell) || cell < 0 || cell > 8) return cb && cb({ ok: false, err: 'Ungültiges Feld' });
+    if (t.board[cell]) return cb && cb({ ok: false, err: 'Feld ist schon belegt' });
+    t.board[cell] = myMark;
+    const win = tttWinMark(t.board);
+    if (win) { t.winner = win; t.wins[win] = (t.wins[win] || 0) + 1; }
+    else if (t.board.every(v => v)) { t.winner = 'draw'; t.wins.draw = (t.wins.draw || 0) + 1; }
+    else t.turn = myMark === 'X' ? 'O' : 'X';
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+  socket.on('ttt:reset', () => {
+    const room = rooms.get(socket.data.code); if (!room) return;
+    room.game = 'ttt'; ensureGame(room);
+    const t = room.ttt;
+    t.round++;
+    t.board = Array(9).fill(null); t.winner = null;
+    t.turn = t.round % 2 === 1 ? 'X' : 'O';
+    broadcast(room.code);
+  });
+
+  // Flottenjagd (Schiffe versenken)
+  socket.on('sea:seat', ({ side } = {}, cb) => {
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
+    room.game = 'sea'; ensureGame(room);
+    if (socket.id === room.hostId) return cb && cb({ ok: false, err: 'Der TV spielt nicht mit' });
+    if (side !== 'A' && side !== 'B') return cb && cb({ ok: false, err: 'Seite wählen (A oder B)' });
+    const s = room.sea;
+    if (s.phase === 'play' || s.phase === 'done') return cb && cb({ ok: false, err: 'Spiel läuft schon – erst neues Spiel starten' });
+    const cur = side === 'A' ? s.aId : s.bId;
+    if (cur && cur !== socket.id) return cb && cb({ ok: false, err: 'Seite ' + side + ' ist schon belegt' });
+    const other = side === 'A' ? 'B' : 'A';
+    if ((other === 'A' ? s.aId : s.bId) === socket.id) {
+      if (other === 'A') s.aId = null; else s.bId = null;
+      delete s.fleets[other]; delete s.ready[other];
+      s.phase = (s.aId && s.bId) ? 'place' : 'lobby';
+    }
+    if (side === 'A') s.aId = socket.id; else s.bId = socket.id;
+    if (!s.round) s.round = 1;
+    if (s.aId && s.bId) { if (s.phase === 'lobby') s.phase = 'place'; }
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+  socket.on('sea:fleet', ({ ships } = {}, cb) => {
+    const room = rooms.get(socket.data.code); const s = room && room.sea;
+    if (!s) return cb && cb({ ok: false, err: 'Kein Flottenjagd-Spiel' });
+    const side = seaSideOf(room, socket.id);
+    if (!side) return cb && cb({ ok: false, err: 'Erst Seite wählen (A oder B)' });
+    if (s.phase !== 'place') return cb && cb({ ok: false, err: 'Jetzt keine Platzierungsphase' });
+    if (s.ready[side]) return cb && cb({ ok: false, err: 'Flotte steht schon' });
+    const norm = seaNormFleet(ships);
+    if (!norm) return cb && cb({ ok: false, err: 'Ungültige Flotte (5 Schiffe: 4,3,3,2,1 – gerade, ohne Überlappung)' });
+    seaApplyFleet(room, side, norm);
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+  socket.on('sea:random', (cb) => {
+    const room = rooms.get(socket.data.code); const s = room && room.sea;
+    if (!s) return cb && cb({ ok: false, err: 'Kein Flottenjagd-Spiel' });
+    const side = seaSideOf(room, socket.id);
+    if (!side) return cb && cb({ ok: false, err: 'Erst Seite wählen (A oder B)' });
+    if (s.phase !== 'place') return cb && cb({ ok: false, err: 'Jetzt keine Platzierungsphase' });
+    if (s.ready[side]) return cb && cb({ ok: false, err: 'Flotte steht schon' });
+    seaApplyFleet(room, side, seaRandomFleet());
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+  socket.on('sea:shoot', ({ cell } = {}, cb) => {
+    const room = rooms.get(socket.data.code); const s = room && room.sea;
+    if (!s) return cb && cb({ ok: false, err: 'Kein Flottenjagd-Spiel' });
+    if (s.phase !== 'play') return cb && cb({ ok: false, err: 'Gerade wird nicht geschossen' });
+    const side = seaSideOf(room, socket.id);
+    if (!side) return cb && cb({ ok: false, err: 'Du spielst nicht mit' });
+    if (s.turn !== side) return cb && cb({ ok: false, err: 'Du bist nicht am Zug' });
+    cell = Number(cell);
+    if (!Number.isInteger(cell) || cell < 0 || cell >= SEA_CELLS) return cb && cb({ ok: false, err: 'Ungültiges Feld' });
+    const opp = side === 'A' ? 'B' : 'A';
+    if (s.shotsAt[opp][cell] !== undefined) return cb && cb({ ok: false, err: 'Feld schon beschossen' });
+    const fleet = s.fleets[opp] || [];
+    const ship = fleet.find(sh => sh.includes(cell));
+    const hit = !!ship;
+    s.shotsAt[opp][cell] = hit ? 'hit' : 'miss';
+    const sunk = hit && ship.every(c => s.shotsAt[opp][c] === 'hit');
+    s.lastShot = { by: side, cell, hit, sunk };
+    if (seaShipsLeft(s, opp) === 0) { s.phase = 'done'; s.winner = side; s.turn = null; }
+    else if (!hit) s.turn = opp;
+    broadcast(room.code);
+    cb && cb({ ok: true, hit, sunk });
+  });
+  socket.on('sea:mine', () => {
+    const room = rooms.get(socket.data.code); const s = room && room.sea;
+    const side = seaSideOf(room, socket.id);
+    if (!s || !side) return socket.emit('sea:you', null);
+    const opp = side === 'A' ? 'B' : 'A';
+    socket.emit('sea:you', {
+      round: s.round, side, phase: s.phase, ready: !!s.ready[side],
+      fleet: s.fleets[side] || null,
+      shotsAtMe: s.shotsAt[side] || {}, shotsAtOpp: s.shotsAt[opp] || {},
+      mySunk: seaSunkCells(s, side), oppSunk: seaSunkCells(s, opp),
+      shipsTotal: SEA_SHIPS.length,
+    });
+  });
+  socket.on('sea:reset', () => {
+    const room = rooms.get(socket.data.code); if (!room) return;
+    room.game = 'sea'; ensureGame(room);
+    const prev = room.sea, fresh = seaNew();
+    fresh.round = ((prev && prev.round) || 0) + 1;
+    if (prev) { fresh.aId = prev.aId; fresh.bId = prev.bId; }
+    if (fresh.aId && fresh.bId) fresh.phase = 'place';
+    room.sea = fresh;
+    broadcast(room.code);
+  });
+
+  // Maulwurf-Alarm
+  socket.on('mole:start', (cb) => {
+    const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
+    room.game = 'mole'; ensureGame(room);
+    const ids = [...room.players.values()].filter(p => p.id !== room.hostId && p.online !== false).map(p => p.id);
+    if (!ids.length) return cb && cb({ ok: false, err: 'Mind. 1 Mitspieler nötig (Maulwurf-Alarm)' });
+    const prev = room.mole;
+    moleStop(room);
+    const m = moleNew();
+    m.round = ((prev && prev.round) || 0) + 1;
+    m.phase = 'play'; m.endsAt = Date.now() + MOLE_MS;
+    const now = Date.now();
+    for (const id of ids) { m.scores[id] = 0; m.fields[id] = { moles: {}, nextSpawn: now + 30 }; }
+    room.mole = m;
+    moleStartLoop(room);
+    for (const id of ids) moleEmit(room, id);
+    broadcast(room.code);
+    cb && cb({ ok: true });
+  });
+  socket.on('mole:whack', ({ hole } = {}, cb) => {
+    const room = rooms.get(socket.data.code); const m = room && room.mole;
+    if (!m || m.phase !== 'play') return cb && cb({ ok: false, err: 'Gerade läuft keine Runde' });
+    const f = m.fields[socket.id];
+    if (!f) return cb && cb({ ok: false, err: 'Du spielst nicht mit' });
+    hole = Number(hole);
+    if (!Number.isInteger(hole) || hole < 0 || hole > 8) return cb && cb({ ok: false, err: 'Ungültiges Loch' });
+    const until = f.moles[hole];
+    if (!until || until <= Date.now()) return cb && cb({ ok: false, err: 'Daneben!' });
+    delete f.moles[hole];
+    m.scores[socket.id] = (m.scores[socket.id] || 0) + 1;
+    moleEmit(room, socket.id);
+    broadcast(room.code);
+    cb && cb({ ok: true, score: m.scores[socket.id] });
+  });
+  socket.on('mole:mine', () => {
+    const room = rooms.get(socket.data.code);
+    if (!room || !room.mole) return socket.emit('mole:you', null);
+    moleEmit(room, socket.id);
+  });
+
   // Dorf & Wölfe
   socket.on('wolf:start', (cb) => {
     const room = rooms.get(socket.data.code); if (!room) return cb && cb({ ok: false, err: 'Kein Raum' });
@@ -1508,6 +2014,7 @@ io.on('connection', (socket) => {
     // Hänge-Schutz: wartende Spiele prüfen, ob alle Übrigen fertig sind (Quiz)
     if (room.quiz && room.quiz.phase === 'question') quizMaybeReveal(room);
     if (room.tl && room.tl.phase === 'placing') tlMaybeReveal(room);
+    if (room.hot && room.hot.phase === 'play' && room.hot.holderId === socket.id) hotOnDisconnect(room, socket.id);
     broadcast(code);
   });
 });
@@ -1515,7 +2022,13 @@ io.on('connection', (socket) => {
 function ensureGame(room, reset) {
   if (reset && room.game !== 'tl' && room.tl) { if (room.tl.timer) clearTimeout(room.tl.timer); room.tl = null; }
   if (room.game !== 'ah' && room.ah) { ahStop(room); room.ah = null; }
+  if (room.game !== 'hot' && room.hot) { hotStop(room); room.hot = null; }
+  if (room.game !== 'mole' && room.mole) { moleStop(room); room.mole = null; }
   if (room.game === 'ah' && (!room.ah || reset)) { ahStop(room); room.ah = ahNew(); }
+  if (room.game === 'hot' && (!room.hot || reset)) { hotStop(room); room.hot = hotNew(); }
+  if (room.game === 'ttt' && (!room.ttt || reset)) room.ttt = tttNew();
+  if (room.game === 'sea' && (!room.sea || reset)) room.sea = seaNew();
+  if (room.game === 'mole' && (!room.mole || reset)) { moleStop(room); room.mole = moleNew(); }
   if (room.game === 'tl' && (!room.tl || reset)) { if (room.tl && room.tl.timer) clearTimeout(room.tl.timer); room.tl = null; }
   if (room.game === 'quiz' && (!room.quiz || reset)) { if (room.quiz?.timer) clearTimeout(room.quiz.timer); if (room.quiz?.revealTimer) clearTimeout(room.quiz.revealTimer); room.quiz = { qIndex: 0, scores: Object.fromEntries([...room.players.keys()].map(id => [id, 0])), answers: {}, phase: 'lobby', lastResult: null, timer: null, revealTimer: null }; }
   if (room.game === 'chess' && (!room.chess || reset)) room.chess = { board: initBoard(), turn: 'w', history: [], whiteId: null, blackId: null };
@@ -1712,6 +2225,8 @@ setInterval(() => {
       if (room.wv?.timer) clearTimeout(room.wv.timer);
       if (room.tl?.timer) clearTimeout(room.tl.timer);
       ahStop(room);
+      hotStop(room);
+      moleStop(room);
       rooms.delete(code); continue;
     }
     if (changed) broadcast(code);
@@ -1727,4 +2242,4 @@ process.on('uncaughtException', (err) => {
 });
 
 server.listen(PORT, HOST, () => console.log(`partyplay läuft auf http://${HOST}:${PORT}`));
-module.exports = { server, eval5, best7, cmpScore, wgScore, wgTotal, bingoWin, vierWin, legalMovesMap, rooms, ahStep, ahSnap, ahNew };
+module.exports = { server, eval5, best7, cmpScore, wgScore, wgTotal, bingoWin, vierWin, legalMovesMap, tttWinMark, seaNormFleet, seaRandomFleet, rooms, ahStep, ahSnap, ahNew };
